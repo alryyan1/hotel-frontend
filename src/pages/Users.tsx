@@ -252,7 +252,7 @@ export default function Users() {
 
       <Card className="border-border/40 shadow-lg">
         <CardHeader>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle className="flex items-center gap-2">
               <UsersIcon className="size-5 text-primary" />
               قائمة المستخدمين ({filteredUsers.length})
@@ -363,7 +363,7 @@ export default function Users() {
             <DialogDescription>إضافة مستخدم جديد وتحديد صلاحياته</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 mt-2">
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <Label>الاسم</Label>
                 <Input value={userForm.name} onChange={e => setUserForm(f => ({ ...f, name: e.target.value }))} placeholder="الاسم الكامل" />
@@ -411,7 +411,7 @@ export default function Users() {
             <DialogDescription>تحديث بيانات المستخدم وصلاحياته</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 mt-2">
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <Label>الاسم</Label>
                 <Input value={userForm.name} onChange={e => setUserForm(f => ({ ...f, name: e.target.value }))} />

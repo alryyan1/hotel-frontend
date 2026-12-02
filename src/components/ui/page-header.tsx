@@ -24,20 +24,21 @@ export function PageHeader({
       )}
       {...props}
     >
-      <div className="flex items-center justify-between">
-        <div className="flex-1">
-          <h1 className="text-2xl md:text-3xl font-extrabold mb-1 tracking-tight">
+      {/* Wraps on phones: actions drop under the title instead of squeezing it */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0 flex-1 basis-48">
+          <h1 className="text-xl sm:text-2xl md:text-3xl font-extrabold mb-1 tracking-tight">
             {title}
           </h1>
           {description && (
-            <p className="opacity-90 text-sm md:text-base font-medium">
+            <p className="opacity-90 text-xs sm:text-sm md:text-base font-medium">
               {description}
             </p>
           )}
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-4">
           {action}
-          <div className="text-4xl md:text-6xl opacity-70 select-none">
+          <div className="hidden sm:block text-4xl md:text-6xl opacity-70 select-none">
             {icon}
           </div>
         </div>

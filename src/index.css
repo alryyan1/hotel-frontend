@@ -128,6 +128,82 @@
   }
 }
 
+/* ── Phones (< md): app-wide fixes for antd widgets ────────────────────────
+   Pages were built desktop-first with antd; these rules keep them usable down
+   to ~360px without touching every page. */
+@media (max-width: 767px) {
+  /* Tables scroll sideways instead of squeezing columns / overflowing the page */
+  .ant-table-wrapper .ant-table-content {
+    overflow-x: auto;
+  }
+  .ant-table-wrapper .ant-table-content > table {
+    width: max-content !important;
+    min-width: 100%;
+  }
+  .ant-table-wrapper .ant-table-cell {
+    padding: 8px 8px !important;
+  }
+  .ant-table-wrapper .ant-table-pagination {
+    flex-wrap: wrap;
+    row-gap: 8px;
+    justify-content: center !important;
+  }
+
+  /* Card header: title and actions wrap onto two lines */
+  .ant-card .ant-card-head {
+    padding-inline: 12px;
+  }
+  .ant-card .ant-card-head-wrapper {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-block: 8px;
+  }
+  .ant-card .ant-card-head-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: normal;
+  }
+  .ant-card .ant-card-extra {
+    margin-inline-start: 0;
+    max-width: 100%;
+  }
+  .ant-card .ant-card-body {
+    padding: 12px;
+  }
+
+  /* Rows of buttons/filters wrap instead of running off-screen */
+  .ant-space-horizontal:not(.ant-space-compact) {
+    flex-wrap: wrap;
+  }
+
+  /* Dialogs use nearly the full width */
+  .ant-modal {
+    max-width: calc(100vw - 16px) !important;
+    margin-inline: auto;
+  }
+  .ant-modal .ant-modal-content {
+    padding: 16px;
+  }
+
+  /* Range pickers: stack the two months vertically */
+  .ant-picker-dropdown .ant-picker-panels {
+    flex-direction: column;
+  }
+  .ant-picker-dropdown .ant-picker-presets {
+    display: none;
+  }
+
+  /* Descriptions: let values wrap */
+  .ant-descriptions .ant-descriptions-item-content {
+    word-break: break-word;
+  }
+
+  /* Tabs bar scrolls instead of overflowing */
+  .ant-tabs-nav-wrap {
+    overflow-x: auto;
+  }
+}
+
 .reservation-row-cancelled > td {
   background-color: #fff1f0 !important;
 }

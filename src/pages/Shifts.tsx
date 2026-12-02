@@ -298,7 +298,7 @@ export default function Shifts() {
         {shifts.map((shift) => (
           <Card key={shift.id} className="cursor-pointer gap-2 py-3" onClick={() => showDetails(shift.id)}>
             <CardContent className="space-y-3 px-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 font-semibold">
                   وردية #{shift.id} <StatusBadge status={shift.status} />
                 </div>
@@ -398,9 +398,16 @@ export default function Shifts() {
   );
 }
 
-function ShiftUsersTable({ users }: { users: ShiftUserBreakdown[] }) {
+function ShiftUsersTable({ users, shiftId }: { users: ShiftUserBreakdown[]; shiftId: number }) {
   const sum = (pick: (s: ShiftSummary) => number | undefined) =>
     users.reduce((total, row) => total + Number(pick(row.summary) ?? 0), 0);
+  const [printingId, setPrintingId] = useState<number | null>(null);
+
+  const printUser = async (userId: number) => {
+    setPrintingId(userId);
+    await openShiftPdf(shiftId, userId);
+    setPrintingId(null);
+  };
 
   return (
     <div className="overflow-x-auto rounded-lg border">
@@ -409,7 +416,8 @@ function ShiftUsersTable({ users }: { users: ShiftUserBreakdown[] }) {
           <TableRow className="bg-muted/50">
             <TableHead rowSpan={2} className="border-e text-right align-middle">المستخدم</TableHead>
             <TableHead colSpan={3} className="border-e text-center">الجنيه (ج.س)</TableHead>
-            <TableHead colSpan={3} className="text-center">الدولار ($)</TableHead>
+            <TableHead colSpan={3} className="border-e text-center">الدولار ($)</TableHead>
+            <TableHead rowSpan={2} className="text-center align-middle">تقرير</TableHead>
           </TableRow>
           <TableRow className="bg-muted/30">
             <TableHead className="text-right">الحجوزات</TableHead>
@@ -417,13 +425,13 @@ function ShiftUsersTable({ users }: { users: ShiftUserBreakdown[] }) {
             <TableHead className="border-e text-right">الإجمالي</TableHead>
             <TableHead className="text-right">الحجوزات</TableHead>
             <TableHead className="text-right">الخدمات</TableHead>
-            <TableHead className="text-right">الإجمالي</TableHead>
+            <TableHead className="border-e text-right">الإجمالي</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {users.length === 0 && (
             <TableRow>
-              <TableCell colSpan={7} className="text-center text-muted-foreground">
+              <TableCell colSpan={8} className="text-center text-muted-foreground">
                 لا توجد إيرادات
               </TableCell>
             </TableRow>
@@ -441,7 +449,24 @@ function ShiftUsersTable({ users }: { users: ShiftUserBreakdown[] }) {
               <TableCell className="border-e font-semibold tabular-nums">{formatMoney(netOf(row.summary))}</TableCell>
               <TableCell className="tabular-nums">{formatMoney(row.summary.total_revenue_usd_cash)}</TableCell>
               <TableCell className="tabular-nums">{formatMoney(row.summary.total_service_revenue_usd)}</TableCell>
-              <TableCell className="font-semibold tabular-nums">{formatMoney(usdOf(row.summary))}</TableCell>
+              <TableCell className="border-e font-semibold tabular-nums">{formatMoney(usdOf(row.summary))}</TableCell>
+              <TableCell className="text-center">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 gap-1.5 px-2"
+                  disabled={printingId === row.user_id}
+                  onClick={() => printUser(row.user_id)}
+                  title={`تقرير ${row.name} وحده`}
+                >
+                  {printingId === row.user_id ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <FileText className="size-3.5" />
+                  )}
+                  PDF
+                </Button>
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -454,7 +479,8 @@ function ShiftUsersTable({ users }: { users: ShiftUserBreakdown[] }) {
               <TableCell className="border-e tabular-nums">{formatMoney(sum(netOf))}</TableCell>
               <TableCell className="tabular-nums">{formatMoney(sum((s) => s.total_revenue_usd_cash))}</TableCell>
               <TableCell className="tabular-nums">{formatMoney(sum((s) => s.total_service_revenue_usd))}</TableCell>
-              <TableCell className="tabular-nums">{formatMoney(sum(usdOf))}</TableCell>
+              <TableCell className="border-e tabular-nums">{formatMoney(sum(usdOf))}</TableCell>
+              <TableCell />
             </TableRow>
           </TableFooter>
         )}
@@ -513,7 +539,7 @@ function ShiftDetailsDialog({
             {isAdmin && details.users && (
               <section className="space-y-2">
                 <h3 className="text-sm font-semibold">إيرادات المستخدمين</h3>
-                <ShiftUsersTable users={details.users} />
+                <ShiftUsersTable users={details.users} shiftId={shift.id} />
               </section>
             )}
 

@@ -363,7 +363,7 @@ export default function Reservations() {
   const hasSearched = checkIn && checkOut;
 
   return (
-    <div className="flex flex-col gap-4 p-4">
+    <div className="flex flex-col gap-4 p-2 sm:p-4">
       <Card size="small">
         <Flex justify="space-between" align="center" wrap="wrap" gap={12} style={{ marginBottom: 12 }}>
           <Space align="center" size={8}>
@@ -410,7 +410,6 @@ export default function Reservations() {
                 style={{ width: "100%" }}
                 value={rangeValue}
                 format={["YYYY-MM-DD", "YYYY/MM/DD", "DD/MM/YYYY", "DD-MM-YYYY"]}
-                disabledDate={(current) => !!current && current < dayjs().startOf("day")}
                 // A typed date only reaches onChange once both fields are
                 // committed, so typing one field then clicking away (e.g. on
                 // "بحث") snapped back to the old range. Sync each field as soon

@@ -154,7 +154,7 @@ export default function RoomStatuses() {
   ]
 
   return (
-    <div className="flex flex-col gap-4 p-4">
+    <div className="flex flex-col gap-4 p-2 sm:p-4">
       <Space align="center" size={10}>
         <CheckCircleOutlined style={{ fontSize: 20, color: '#1677ff' }} />
         <Title level={4} style={{ margin: 0 }}>إدارة حالات الغرف</Title>

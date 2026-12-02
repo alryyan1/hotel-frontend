@@ -294,7 +294,7 @@ export default function PublicReservations() {
             <CardContent sx={{ pt: 2 }}>
               {availableRooms?.length > 0 ? (
                 <>
-                  <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 3 }}>
+                  <Stack direction="row" justifyContent="space-between" alignItems="center" useFlexGap sx={{ mb: 3, flexWrap: 'wrap', gap: 1 }}>
                     <Typography variant="h6" sx={{ fontWeight: 'bold' }}>
                       الغرف المتاحة ({availableRooms.length})
                     </Typography>

@@ -5,9 +5,11 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { User, Lock, Eye, EyeOff, LogIn, Loader2 } from 'lucide-react'
+import { User, Lock, Eye, EyeOff, LogIn, Loader2, Building2, CheckCircle2 } from 'lucide-react'
 import { toast } from 'sonner'
+import { cn } from '@/lib/utils'
 import apiClient from '../api/axios'
+import { BRANCHES, LOCAL_API_BASE, getSelectedBranch, setSelectedBranch, type BranchId } from '../constansts'
 import { useAuth } from '../contexts/AuthContext'
 
 interface LoginFormData {
@@ -21,21 +23,38 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const [form, setForm] = useState<LoginFormData>({ username: '', password: '' })
-  const [errors, setErrors] = useState<Partial<LoginFormData>>({})
+  const [errors, setErrors] = useState<Partial<LoginFormData & { branch: string }>>({})
   const [branchName, setBranchName] = useState('')
+  // Mandatory: which branch (= which server) to sign in to. Remembered from last time.
+  const [branch, setBranch] = useState<BranchId | null>(() => getSelectedBranch()?.id ?? null)
+  // Running against localhost (LOCAL_API_BASE in constansts.ts): no branch to choose
+  const needsBranch = !LOCAL_API_BASE
 
-  // Public (no auth) endpoint, so staff can see which branch they're signing in to
+  const chooseBranch = (id: BranchId) => {
+    setBranch(id)
+    setSelectedBranch(id)
+    setErrors((e) => ({ ...e, branch: undefined }))
+  }
+
+  // Public (no auth) endpoint on the chosen branch's server, to confirm where staff are signing in
   useEffect(() => {
+    setBranchName('')
+    if (!branch && needsBranch) return
+    let cancelled = false
     apiClient
       .get('/public/settings/hotel')
-      .then(({ data }) => setBranchName(data?.branch_name || ''))
+      .then(({ data }) => !cancelled && setBranchName(data?.branch_name || ''))
       .catch(() => {})
-  }, [])
+    return () => {
+      cancelled = true
+    }
+  }, [branch])
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
 
-    const nextErrors: Partial<LoginFormData> = {}
+    const nextErrors: Partial<LoginFormData & { branch: string }> = {}
+    if (!branch && needsBranch) nextErrors.branch = 'الرجاء اختيار الفرع أولاً'
     if (!form.username) nextErrors.username = 'الرجاء إدخال اسم المستخدم'
     if (!form.password) nextErrors.password = 'الرجاء إدخال كلمة المرور'
     setErrors(nextErrors)
@@ -91,6 +110,42 @@ export default function LoginPage() {
         </CardContent>
 
         <CardContent className="px-6">
+          {/* Branch choice — required before signing in; decides which server is used.
+              Hidden when running against localhost. */}
+          {needsBranch && (
+          <div className="mb-5 flex flex-col gap-1.5">
+            <Label>
+              الفرع <span className="text-destructive">*</span>
+            </Label>
+            <div role="radiogroup" aria-label="الفرع" className="grid grid-cols-2 gap-2">
+              {BRANCHES.map((b) => {
+                const selected = branch === b.id
+                return (
+                  <button
+                    key={b.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    disabled={loading}
+                    onClick={() => chooseBranch(b.id)}
+                    className={cn(
+                      'flex items-center justify-center gap-2 rounded-lg border-2 px-3 py-3 text-sm font-semibold transition-colors disabled:opacity-60',
+                      selected
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'border-border bg-card text-foreground hover:bg-muted',
+                      errors.branch && !selected && 'border-destructive/60',
+                    )}
+                  >
+                    {selected ? <CheckCircle2 className="h-4 w-4" /> : <Building2 className="h-4 w-4" />}
+                    {b.label}
+                  </button>
+                )
+              })}
+            </div>
+            {errors.branch && <p className="text-destructive text-xs">{errors.branch}</p>}
+          </div>
+          )}
+
           <form onSubmit={handleSubmit} noValidate dir="ltr" className="flex flex-col gap-5">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="username">اسم المستخدم</Label>
@@ -149,7 +204,7 @@ export default function LoginPage() {
               </button>
             </div>
 
-            <Button type="submit" size="lg" disabled={loading} className="w-full">
+            <Button type="submit" size="lg" disabled={loading || (!branch && needsBranch)} className="w-full">
               {loading ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />

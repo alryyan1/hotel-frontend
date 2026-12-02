@@ -16,7 +16,10 @@ import {
   Divider,
   Segmented,
   Empty,
+  Pagination,
+  Popconfirm,
 } from "antd";
+import { Skeleton } from "@/components/ui/skeleton";
 import type { ColumnsType } from "antd/es/table";
 import {
   SearchOutlined,
@@ -29,9 +32,15 @@ import {
   BankOutlined,
   FileTextOutlined,
   IdcardOutlined,
+  DeleteOutlined,
 } from "@ant-design/icons";
 import { toast } from "sonner";
 import CreateCustomerDialog from "@/components/dialogs/CreateCustomerDialog";
+import CustomerDocumentsDialog, {
+  DOCUMENT_ACCEPT,
+  uploadCustomerDocuments,
+} from "@/components/dialogs/CustomerDocumentsDialog";
+import { Eye, Loader2, Upload } from "lucide-react";
 import dayjs from "dayjs";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
@@ -52,6 +61,60 @@ interface Customer {
   contact_name_2?: string;
   created_at: string;
   updated_at: string;
+  total_debit_sdg?: number | string | null;
+  total_credit_sdg?: number | string | null;
+  total_debit_usd?: number | string | null;
+  total_credit_usd?: number | string | null;
+  documents_count?: number;
+}
+
+// Compact buttons for the actions column (antd "small" is 24px — this is 20px)
+const ACTION_BTN = "h-5! px-1.5! text-[11px]! gap-1!";
+
+type MoneyKind = "total" | "paid" | "remaining";
+
+const toNum = (v: number | string | null | undefined) => {
+  const n = typeof v === "string" ? parseFloat(v) : v ?? 0;
+  return isNaN(n as number) ? 0 : (n as number);
+};
+
+const formatAmount = (n: number) =>
+  n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+
+// SDG and USD are shown on separate lines — never summed together.
+const customerAmount = (c: Customer, kind: MoneyKind, cur: "sdg" | "usd") => {
+  const debit = toNum(c[`total_debit_${cur}`]);
+  const credit = toNum(c[`total_credit_${cur}`]);
+  if (kind === "total") return debit;
+  if (kind === "paid") return credit;
+  return debit - credit;
+};
+
+const MONEY_LABELS: Record<MoneyKind, string> = {
+  total: "الإجمالي",
+  paid: "المدفوع",
+  remaining: "المتبقي",
+};
+
+function MoneyCell({ customer, kind }: { customer: Customer; kind: MoneyKind }) {
+  const sdg = customerAmount(customer, kind, "sdg");
+  const usd = customerAmount(customer, kind, "usd");
+  const tone = (n: number) =>
+    kind === "remaining" && n > 0
+      ? "text-destructive font-semibold"
+      : kind === "remaining" && n < 0
+        ? "text-primary font-semibold"
+        : "text-foreground";
+  return (
+    <div className="flex flex-col items-center gap-0.5 whitespace-nowrap leading-tight">
+      <span className={tone(sdg)}>
+        {formatAmount(sdg)} <span className="text-muted-foreground text-xs">ج.س</span>
+      </span>
+      <span className={tone(usd)}>
+        {formatAmount(usd)} <span className="text-muted-foreground text-xs">$</span>
+      </span>
+    </div>
+  );
 }
 
 interface PaginationMeta {
@@ -63,7 +126,9 @@ interface PaginationMeta {
 
 export default function Customers() {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { hasPermission } = useAuth();
+  const canDelete = hasPermission("/customers/delete");
+  const [deletingId, setDeletingId] = useState<number | null>(null);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
@@ -86,6 +151,11 @@ export default function Customers() {
     contact_name_2: "",
   });
   const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  // Documents: one shared hidden file input; the row being uploaded to is kept in a ref
+  const uploadInputRef = useRef<HTMLInputElement>(null);
+  const uploadTargetRef = useRef<Customer | null>(null);
+  const [uploadingId, setUploadingId] = useState<number | null>(null);
+  const [docsCustomer, setDocsCustomer] = useState<Customer | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [perPage, setPerPage] = useState(20);
   const [paginationMeta, setPaginationMeta] = useState<PaginationMeta>({
@@ -234,6 +304,65 @@ export default function Customers() {
     }
   };
 
+  // Soft delete: the customer and their statement entries move to "العملاء المحذوفون" and can be restored.
+  const handleDeleteCustomer = async (customer: Customer) => {
+    try {
+      setDeletingId(customer.id);
+      await apiClient.delete(`/customers/${customer.id}`);
+      toast.success(`تم حذف العميل "${customer.name}" — يمكن استرجاعه من قائمة المحذوفين`);
+      await fetchCustomers();
+    } catch {
+      // apiClient's interceptor already toasts the error
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const deleteButton = (customer: Customer, compact: boolean) => (
+    <Popconfirm
+      title="حذف العميل"
+      description="سيتم نقل العميل وقيوده إلى قائمة المحذوفين، ويمكن استرجاعه لاحقاً."
+      okText="حذف"
+      cancelText="تراجع"
+      okButtonProps={{ danger: true }}
+      onConfirm={() => handleDeleteCustomer(customer)}
+    >
+      <Button
+        danger
+        type="text"
+        size={compact ? "small" : "middle"}
+        icon={<DeleteOutlined />}
+        loading={deletingId === customer.id}
+        aria-label="حذف العميل"
+        title="حذف العميل"
+      />
+    </Popconfirm>
+  );
+
+  const startUpload = (customer: Customer) => {
+    uploadTargetRef.current = customer;
+    uploadInputRef.current?.click();
+  };
+
+  const handleRowFilesSelected = async (files: FileList | null) => {
+    const customer = uploadTargetRef.current;
+    if (!customer || !files || files.length === 0) return;
+    const count = files.length;
+    setUploadingId(customer.id);
+    const ok = await uploadCustomerDocuments(customer.id, files);
+    setUploadingId(null);
+    if (uploadInputRef.current) uploadInputRef.current.value = "";
+    if (ok) {
+      setCustomers((prev) =>
+        prev.map((c) =>
+          c.id === customer.id
+            ? { ...c, documents_count: (c.documents_count ?? 0) + count }
+            : c,
+        ),
+      );
+    }
+  };
+
   const openEditDialog = (customer: Customer) => {
     setSelectedCustomer(customer);
     setCustomerForm({
@@ -303,6 +432,24 @@ export default function Customers() {
         ),
     },
     {
+      title: "الإجمالي",
+      key: "total",
+      align: "center",
+      render: (_, customer) => <MoneyCell customer={customer} kind="total" />,
+    },
+    {
+      title: "المدفوع",
+      key: "paid",
+      align: "center",
+      render: (_, customer) => <MoneyCell customer={customer} kind="paid" />,
+    },
+    {
+      title: "المتبقي",
+      key: "remaining",
+      align: "center",
+      render: (_, customer) => <MoneyCell customer={customer} kind="remaining" />,
+    },
+    {
       title: "تاريخ الإنشاء",
       dataIndex: "created_at",
       align: "center",
@@ -317,31 +464,83 @@ export default function Customers() {
       title: "الإجراءات",
       align: "center",
       render: (_, customer) => (
-        <Space size={4}>
+        <div className="inline-flex items-center gap-1">
+          {/* كشف on top, documents directly under it — same width */}
+          <div className="flex flex-col items-stretch gap-0.5">
           <Button
             size="small"
-            icon={<FileTextOutlined />}
+            className={ACTION_BTN}
+            icon={<FileTextOutlined className="text-[11px]" />}
             onClick={() => navigate(`/customers/${customer.id}/ledger`)}
           >
             كشف
           </Button>
+          <Space.Compact size="small" block>
+            <Button
+              size="small"
+              title="رفع مستندات"
+              className={`${ACTION_BTN} w-5! min-w-5! px-0!`}
+              disabled={uploadingId === customer.id}
+              icon={
+                uploadingId === customer.id ? (
+                  <Loader2 className="size-3 animate-spin" />
+                ) : (
+                  <Upload className="size-3" />
+                )
+              }
+              onClick={() => startUpload(customer)}
+            />
+            <Button
+              size="small"
+              title="عرض المستندات"
+              className={`${ACTION_BTN} flex-1`}
+              icon={<Eye className="size-3" />}
+              onClick={() => setDocsCustomer(customer)}
+            >
+              <span className="inline-flex items-center gap-1">
+                المستندات
+                {!!customer.documents_count && (
+                  <span className="min-w-3.5 rounded-full bg-primary px-1 text-[9px] leading-3.5 text-primary-foreground">
+                    {customer.documents_count}
+                  </span>
+                )}
+              </span>
+            </Button>
+          </Space.Compact>
+          </div>
           <Button
             size="small"
             type="text"
             icon={<EditOutlined />}
             onClick={() => openEditDialog(customer)}
           />
-        </Space>
+          {canDelete && deleteButton(customer, true)}
+        </div>
       ),
     },
   ];
 
+  const handlePageChange = (page: number, pageSize: number) => {
+    setCurrentPage(page);
+    if (pageSize !== perPage) {
+      setPerPage(pageSize);
+      setCurrentPage(1);
+    }
+  };
+
+  const emptyState = (
+    <Empty
+      description={searchTerm ? "لا توجد نتائج للبحث" : "ابدأ بإضافة عميل جديد"}
+    />
+  );
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 24, padding: 8 }}>
+    <div className="flex flex-col gap-6 p-1 sm:p-2">
       <Card
+        className="[&_.ant-card-body]:p-3 sm:[&_.ant-card-body]:p-6 [&_.ant-card-head]:px-3 sm:[&_.ant-card-head]:px-6"
         title={
           <Space>
-            <TeamOutlined style={{ color: "#1677ff" }} />
+            <TeamOutlined className="text-primary" />
             <Title level={5} style={{ margin: 0 }}>
               قائمة العملاء ({paginationMeta.total})
             </Title>
@@ -349,13 +548,22 @@ export default function Customers() {
         }
         extra={
           <Space>
-          
+            {canDelete && (
+              <Button
+                icon={<DeleteOutlined />}
+                onClick={() => navigate("/customers/deleted")}
+                aria-label="العملاء المحذوفون"
+              >
+                <span className="hidden sm:inline">المحذوفون</span>
+              </Button>
+            )}
             <Button
               type="primary"
               icon={<PlusOutlined />}
               onClick={() => setOpenCreate(true)}
+              aria-label="عميل جديد"
             >
-              عميل جديد
+              <span className="hidden sm:inline">عميل جديد</span>
             </Button>
           </Space>
         }
@@ -369,20 +577,153 @@ export default function Customers() {
           style={{ marginBottom: 16 }}
         />
 
+        {/* ── Phones: one card per customer ── */}
+        <div className="md:hidden">
+          {loading && customers.length === 0 ? (
+            <div className="flex flex-col gap-3">
+              {[0, 1, 2].map((i) => (
+                <Skeleton key={i} className="h-44 w-full rounded-lg" />
+              ))}
+            </div>
+          ) : customers.length === 0 ? (
+            <div className="py-6">{emptyState}</div>
+          ) : (
+            <ul
+              className={`flex flex-col gap-3 transition-opacity ${loading ? "opacity-60" : ""}`}
+            >
+              {customers.map((customer) => (
+                <li
+                  key={customer.id}
+                  className="overflow-hidden rounded-lg border border-border bg-card"
+                >
+                  {/* Name / type / phone */}
+                  <div className="flex items-start gap-2 p-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="truncate font-semibold text-foreground">
+                          {customer.name}
+                        </span>
+                        <Tag
+                          className="m-0!"
+                          color={customer.type === "company" ? "purple" : "blue"}
+                        >
+                          {customer.type === "company" ? "شركة" : "عميل عادي"}
+                        </Tag>
+                      </div>
+                      {customer.type === "company" &&
+                        (customer.contact_name_1 || customer.contact_name_2) && (
+                          <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                            {[customer.contact_name_1, customer.contact_name_2]
+                              .filter(Boolean)
+                              .join(" • ")}
+                          </p>
+                        )}
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                        {customer.phone ? (
+                          <a
+                            href={`tel:${customer.phone}`}
+                            className="inline-flex items-center gap-1 text-foreground"
+                            dir="ltr"
+                          >
+                            <PhoneOutlined />
+                            {customer.phone}
+                          </a>
+                        ) : (
+                          <span>لا يوجد هاتف</span>
+                        )}
+                        <span className="inline-flex items-center gap-1">
+                          <CalendarOutlined />
+                          {formatDate(customer.created_at)}
+                        </span>
+                      </div>
+                    </div>
+                    <Button
+                      type="text"
+                      icon={<EditOutlined />}
+                      aria-label="تعديل"
+                      onClick={() => openEditDialog(customer)}
+                    />
+                    {canDelete && deleteButton(customer, false)}
+                  </div>
+
+                  {/* Totals — SDG over USD */}
+                  <div className="grid grid-cols-3 divide-x divide-x-reverse divide-border border-y border-border bg-muted/40 text-sm">
+                    {(["total", "paid", "remaining"] as MoneyKind[]).map((kind) => (
+                      <div key={kind} className="flex flex-col items-center gap-1 px-1 py-2">
+                        <span className="text-[11px] text-muted-foreground">
+                          {MONEY_LABELS[kind]}
+                        </span>
+                        <MoneyCell customer={customer} kind={kind} />
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Actions — full-size touch targets */}
+                  <div className="flex items-center gap-2 p-2">
+                    <Button
+                      className="flex-1"
+                      icon={<FileTextOutlined />}
+                      onClick={() => navigate(`/customers/${customer.id}/ledger`)}
+                    >
+                      كشف
+                    </Button>
+                    <Button
+                      className="flex-1"
+                      icon={<Eye className="size-4" />}
+                      onClick={() => setDocsCustomer(customer)}
+                    >
+                      <span className="inline-flex items-center gap-1">
+                        المستندات
+                        {!!customer.documents_count && (
+                          <span className="min-w-4 rounded-full bg-primary px-1 text-[10px] leading-4 text-primary-foreground">
+                            {customer.documents_count}
+                          </span>
+                        )}
+                      </span>
+                    </Button>
+                    <Button
+                      aria-label="رفع مستندات"
+                      disabled={uploadingId === customer.id}
+                      icon={
+                        uploadingId === customer.id ? (
+                          <Loader2 className="size-4 animate-spin" />
+                        ) : (
+                          <Upload className="size-4" />
+                        )
+                      }
+                      onClick={() => startUpload(customer)}
+                    />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {paginationMeta.total > 0 && (
+            <div className="mt-4 flex flex-col items-center gap-1">
+              <Pagination
+                size="small"
+                simple
+                current={paginationMeta.current_page}
+                pageSize={paginationMeta.per_page}
+                total={paginationMeta.total}
+                onChange={handlePageChange}
+              />
+              <span className="text-xs text-muted-foreground">
+                من أصل {paginationMeta.total}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* ── Tablet / desktop: table ── */}
+        <div className="hidden md:block">
         <Table<Customer>
           columns={columns}
           dataSource={customers}
           rowKey="id"
           loading={loading}
-          locale={{
-            emptyText: (
-              <Empty
-                description={
-                  searchTerm ? "لا توجد نتائج للبحث" : "ابدأ بإضافة عميل جديد"
-                }
-              />
-            ),
-          }}
+          locale={{ emptyText: emptyState }}
           pagination={{
             current: paginationMeta.current_page,
             pageSize: paginationMeta.per_page,
@@ -390,17 +731,28 @@ export default function Customers() {
             showSizeChanger: true,
             pageSizeOptions: [10, 20, 50, 100],
             showTotal: (total) => `من أصل ${total}`,
-            onChange: (page, pageSize) => {
-              setCurrentPage(page);
-              if (pageSize !== perPage) {
-                setPerPage(pageSize);
-                setCurrentPage(1);
-              }
-            },
+            onChange: handlePageChange,
           }}
           scroll={{ x: "max-content" }}
         />
+        </div>
       </Card>
+
+      <input
+        ref={uploadInputRef}
+        type="file"
+        multiple
+        accept={DOCUMENT_ACCEPT}
+        className="hidden"
+        onChange={(e) => handleRowFilesSelected(e.target.files)}
+      />
+
+      <CustomerDocumentsDialog
+        open={!!docsCustomer}
+        onOpenChange={(o) => !o && setDocsCustomer(null)}
+        customer={docsCustomer}
+        onChanged={fetchCustomers}
+      />
 
       <CreateCustomerDialog
         open={openCreate}

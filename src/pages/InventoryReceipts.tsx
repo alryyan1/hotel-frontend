@@ -195,7 +195,7 @@ export default function InventoryReceipts() {
   );
 
   return (
-    <div className="space-y-4 p-4">
+    <div className="space-y-4 p-2 sm:p-4">
       {/* Header */}
       <h1 className="text-xl font-bold">واردات المخزون</h1>
 

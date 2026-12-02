@@ -1,6 +1,6 @@
 import axios, { AxiosError, AxiosResponse } from 'axios'
 import { toast } from 'sonner'
-import { API_BASE } from '../constansts'
+import { API_BASE, getApiBase } from '../constansts'
 
 // Dispatched on a 423 (no open shift); ShiftProvider listens and offers to open one
 export const SHIFT_REQUIRED_EVENT = 'shift-required'
@@ -26,6 +26,9 @@ const apiClient = axios.create({
 
 // Request interceptor
 apiClient.interceptors.request.use((config)=>{
+    // The branch can change on the login page, so resolve its server on every request
+    config.baseURL = getApiBase()
+    apiClient.defaults.baseURL = config.baseURL
     const token = localStorage.getItem('token')
     if(token){
         config.headers.Authorization = `Bearer ${token}`

@@ -13,6 +13,7 @@ import {
   MoreOutlined,
   PlusOutlined,
   SwapOutlined,
+  KeyOutlined,
   WarningOutlined,
   WhatsAppOutlined,
 } from '@ant-design/icons'
@@ -85,6 +86,8 @@ interface Reservation {
   total_amount?: number
   paid_amount?: number
   checkout_reminder_sent_at?: string | null
+  key_cards_issued?: number | null
+  key_cards_returned?: number | null
   has_room_transfer?: boolean
   services_count?: number
   creation_log?: { user: { id: number; name: string } | null } | null
@@ -161,7 +164,7 @@ const formatDateTime12h = (value: string) => {
 }
 
 const statusConfig: Record<Reservation['status'], { label: string; color: string; icon: any }> = {
-  pending: { label: 'في الانتظار', color: 'gold', icon: ClockCircleOutlined },
+  pending: { label: 'حجز مبدئي', color: 'gold', icon: ClockCircleOutlined },
   confirmed: { label: 'مؤكد', color: 'blue', icon: CheckCircleOutlined },
   checked_in: { label: 'تم تسجيل الوصول', color: 'green', icon: LoginOutlined },
   checked_out: { label: 'تم تسجيل المغادرة', color: 'default', icon: LogoutOutlined },
@@ -212,12 +215,20 @@ export default function ReservationsList() {
   const [openConfirm, setOpenConfirm] = useState(false)
   const [actionType, setActionType] = useState<'checkin' | 'checkout' | 'cancel'>('cancel')
   const [customerBalance, setCustomerBalance] = useState<number | null>(null)
+  // Key card count entered in the check-in (issued) / check-out (returned) confirm dialog
+  const [keyCardsInput, setKeyCardsInput] = useState<number | null>(null)
+  const [keyCardsReservation, setKeyCardsReservation] = useState<Reservation | null>(null)
+  const [keyCardsEditValue, setKeyCardsEditValue] = useState<number | null>(null)
+  const [keyCardsSaving, setKeyCardsSaving] = useState(false)
   const [occupiedRoomsError, setOccupiedRoomsError] = useState<any>(null)
   const [openOccupiedRoomsDialog, setOpenOccupiedRoomsDialog] = useState(false)
   const [openExtend, setOpenExtend] = useState(false)
   const [actionsReservation, setActionsReservation] = useState<Reservation | null>(null)
   const [newCheckOutDate, setNewCheckOutDate] = useState<string>('')
   const [extensionLoading, setExtensionLoading] = useState(false)
+  const [openChangeDates, setOpenChangeDates] = useState(false)
+  const [changeDatesForm, setChangeDatesForm] = useState<{ check_in_date: string; check_out_date: string }>({ check_in_date: '', check_out_date: '' })
+  const [changeDatesLoading, setChangeDatesLoading] = useState(false)
   const [openService, setOpenService] = useState(false)
   const [availableServices, setAvailableServices] = useState<any[]>([])
   const [serviceForm, setServiceForm] = useState<{ room_id: string; service_id: string; quantity: number; price: number | null; price_currency: 'SDG' | 'USD'; notes: string }>({ room_id: '', service_id: '', quantity: 1, price: null, price_currency: 'SDG', notes: '' })
@@ -345,10 +356,12 @@ export default function ReservationsList() {
   }
 
   const handleAction = async (reservation: Reservation, action: 'checkin' | 'checkout' | 'cancel', skipDialog: boolean = false) => {
-    // Show dialog for checkout and cancel actions
-    if (!skipDialog && (action === 'checkout' || action === 'cancel')) {
+    // Show dialog for check-in, checkout and cancel actions
+    if (!skipDialog) {
       setSelectedReservation(reservation)
       setActionType(action)
+      if (action === 'checkin') setKeyCardsInput(1)
+      if (action === 'checkout') setKeyCardsInput(reservation.key_cards_issued ?? null)
       // Fetch customer balance for checkout
       if (action === 'checkout') {
         getCustomerBalance(reservation.customer_id).then(balance => {
@@ -369,7 +382,9 @@ export default function ReservationsList() {
       switch (action) {
         case 'checkin':
           try {
-            const checkinData = await apiClient.post(`/reservations/${reservation.id}/check-in`)
+            const checkinData = await apiClient.post(`/reservations/${reservation.id}/check-in`, {
+              key_cards_issued: keyCardsInput,
+            })
             updatedReservation = checkinData.data
             toast.success('تم تسجيل الوصول بنجاح')
           } catch (checkinErr: any) {
@@ -380,6 +395,7 @@ export default function ReservationsList() {
                 occupiedRooms: checkinErr.response.data.occupied_rooms,
               })
               setOpenOccupiedRoomsDialog(true)
+              setOpenConfirm(false)
               // Don't throw, just return early
               setActionLoading(prev => {
                 const newState = { ...prev }
@@ -406,7 +422,9 @@ export default function ReservationsList() {
               }
             )
           }
-          const checkoutData = await apiClient.post(`/reservations/${reservation.id}/check-out`)
+          const checkoutData = await apiClient.post(`/reservations/${reservation.id}/check-out`, {
+            key_cards_returned: keyCardsInput,
+          })
           updatedReservation = checkoutData.data
           toast.success('تم تسجيل المغادرة بنجاح')
           break
@@ -462,6 +480,24 @@ export default function ReservationsList() {
   const handleDialogAction = async () => {
     if (!selectedReservation) return
     await handleAction(selectedReservation, actionType, true)
+  }
+
+  const handleSaveKeyCards = async () => {
+    if (!keyCardsReservation || keyCardsEditValue == null) return
+    try {
+      setKeyCardsSaving(true)
+      const { data } = await apiClient.patch(`/reservations/${keyCardsReservation.id}/key-cards`, {
+        key_cards_issued: keyCardsEditValue,
+      })
+      setReservations(prev => prev.map(r => (r.id === keyCardsReservation.id ? { ...r, key_cards_issued: data.key_cards_issued } : r)))
+      refreshHistory(keyCardsReservation.id)
+      toast.success('تم تحديث عدد كروت الأبواب')
+      setKeyCardsReservation(null)
+    } catch {
+      // apiClient already shows the error toast
+    } finally {
+      setKeyCardsSaving(false)
+    }
   }
 
   const handleConfirmReservation = async (reservation: Reservation) => {
@@ -602,7 +638,12 @@ export default function ReservationsList() {
       const url = window.URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      const filename = `reservations_export_${new Date().toISOString().split('T')[0]}.xlsx`
+      // Daily report: the server limits it to one hotel day (12:00 → 11:59 next day) —
+      // the created_at_date filter if set, otherwise the current hotel day.
+      const now = new Date()
+      if (now.getHours() < 12) now.setDate(now.getDate() - 1)
+      const reportDay = createdAtFilter || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+      const filename = `reservations_${reportDay}.xlsx`
       link.setAttribute('download', filename)
       link.style.display = 'none'
       document.body.appendChild(link)
@@ -860,6 +901,30 @@ export default function ReservationsList() {
     }
 
 
+    // Dates can only be changed before check-in.
+    if (['pending', 'confirmed'].includes(reservation.status) && hasPermission('/reservations-list/edit-dates')) {
+      buttons.push(
+        <Button
+          key="changedates"
+          block
+          color="orange"
+          variant="outlined"
+          icon={<CalendarOutlined />}
+          onClick={run(() => {
+            setSelectedReservation(reservation)
+            setChangeDatesForm({
+              check_in_date: dayjs(reservation.check_in_date).format('YYYY-MM-DD'),
+              check_out_date: dayjs(reservation.check_out_date).format('YYYY-MM-DD'),
+            })
+            setOpenChangeDates(true)
+          })}
+          disabled={isLoading}
+        >
+          تعديل التواريخ
+        </Button>,
+      )
+    }
+
     if (reservation.status === 'confirmed') {
       const canCheckIn = allowCheckinOtherDay || dayjs().isSame(dayjs(reservation.check_in_date), 'day')
       buttons.push(
@@ -869,7 +934,7 @@ export default function ReservationsList() {
             color="green"
             variant="outlined"
             icon={<LoginOutlined />}
-            onClick={run(() => handleAction(reservation, 'checkin', true))}
+            onClick={run(() => handleAction(reservation, 'checkin', false))}
             disabled={isLoading || !canCheckIn}
             loading={isLoading && currentAction === 'checkin'}
           >
@@ -932,6 +997,21 @@ export default function ReservationsList() {
           تمديد
         </Button>,
       )
+      buttons.push(
+        <Button
+          key="keycards"
+          block
+          variant="outlined"
+          icon={<KeyOutlined />}
+          onClick={run(() => {
+            setKeyCardsReservation(reservation)
+            setKeyCardsEditValue(reservation.key_cards_issued ?? 1)
+          })}
+          disabled={isLoading}
+        >
+          كروت الأبواب
+        </Button>,
+      )
     }
 
     if (reservation.status === 'checked_in' && hasPermission('/reservations-list/edit-dates')) {
@@ -958,7 +1038,54 @@ export default function ReservationsList() {
       )
     }
 
+    if (reservation.status !== 'checked_in' && hasPermission('/reservations-list/delete')) {
+      buttons.push(
+        <Popconfirm
+          key="delete"
+          title="حذف الحجز"
+          description="سيتم حذف الحجز وجميع قيوده من كشف حساب العميل. لا يمكن التراجع."
+          okText="حذف"
+          cancelText="تراجع"
+          okButtonProps={{ danger: true }}
+          onConfirm={() => handleDeleteReservation(reservation)}
+        >
+          <Button
+            block
+            danger
+            type="primary"
+            icon={<DeleteOutlined />}
+            disabled={isLoading}
+            loading={isLoading && currentAction === 'delete'}
+          >
+            حذف الحجز
+          </Button>
+        </Popconfirm>,
+      )
+    }
+
     return buttons
+  }
+
+  const handleDeleteReservation = async (reservation: Reservation) => {
+    setActionLoading(prev => ({ ...prev, [reservation.id]: 'delete' }))
+    try {
+      await apiClient.delete(`/reservations/${reservation.id}`)
+      setReservations(prev => prev.filter(r => r.id !== reservation.id))
+      setTotalItems(prev => Math.max(0, prev - 1))
+      setActionsReservation(null)
+      setHistoryDialogOpen(false)
+      setHistoryReservationId(null)
+      setHistoryLogs([])
+      toast.success('تم حذف الحجز وقيوده من كشف الحساب')
+    } catch {
+      // apiClient's interceptor already toasts the error
+    } finally {
+      setActionLoading(prev => {
+        const next = { ...prev }
+        delete next[reservation.id]
+        return next
+      })
+    }
   }
 
   const handleExtend = async () => {
@@ -979,6 +1106,37 @@ export default function ReservationsList() {
       toast.error(err?.response?.data?.message || 'فشل في تمديد الحجز')
     } finally {
       setExtensionLoading(false)
+    }
+  }
+
+  const changeDatesNights = changeDatesForm.check_in_date && changeDatesForm.check_out_date
+    ? dayjs(changeDatesForm.check_out_date).diff(dayjs(changeDatesForm.check_in_date), 'day')
+    : 0
+
+  // Mirrors backend changeDates(): nights × each room's frozen booking rate.
+  const calculateChangeDatesTotal = () => {
+    if (!selectedReservation || changeDatesNights <= 0) return 0
+    return selectedReservation.rooms.reduce((sum, room) => {
+      const pivotRate = room.pivot?.rate !== undefined && room.pivot?.rate !== null ? Number(room.pivot.rate) : null
+      const rate = pivotRate ?? roomRateFor(room, selectedReservation.currency)
+      return sum + changeDatesNights * rate
+    }, 0)
+  }
+
+  const handleChangeDates = async () => {
+    if (!selectedReservation || changeDatesNights <= 0) return
+    try {
+      setChangeDatesLoading(true)
+      const { data } = await apiClient.post(`/reservations/${selectedReservation.id}/change-dates`, changeDatesForm)
+      setReservations(prev => prev.map(r => r.id === data.id ? { ...r, ...data } : r))
+      refreshHistory(data.id)
+      setOpenChangeDates(false)
+      setSelectedReservation(null)
+      toast.success('تم تعديل تواريخ الحجز وإعادة حساب المبلغ')
+    } catch {
+      // apiClient's interceptor already toasts the error
+    } finally {
+      setChangeDatesLoading(false)
     }
   }
 
@@ -1354,6 +1512,24 @@ export default function ReservationsList() {
       render: (_, r) => getStatusTag(r.status),
     },
     {
+      title: 'الكروت',
+      key: 'key_cards',
+      align: 'center',
+      width: 80,
+      render: (_, r) => {
+        if (r.key_cards_issued == null) return <Text type="secondary">-</Text>
+        if (r.key_cards_returned == null) return <Tag icon={<KeyOutlined />}>{r.key_cards_issued}</Tag>
+        const missing = r.key_cards_issued - r.key_cards_returned
+        return (
+          <Tooltip title={missing > 0 ? `لم يُرجَع ${missing} كرت` : 'تم إرجاع جميع الكروت'}>
+            <Tag color={missing > 0 ? 'red' : 'green'} icon={<KeyOutlined />}>
+              {r.key_cards_returned}/{r.key_cards_issued}
+            </Tag>
+          </Tooltip>
+        )
+      },
+    },
+    {
       title: 'سجل بواسطه',
       key: 'created_by',
       align: 'center',
@@ -1413,7 +1589,7 @@ export default function ReservationsList() {
               onChange={(value) => setStatusFilter(value)}
               options={[
                 { value: 'all', label: 'جميع الحالات' },
-                { value: 'pending', label: 'في الانتظار' },
+                { value: 'pending', label: 'حجز مبدئي' },
                 { value: 'confirmed', label: 'مؤكد' },
                 { value: 'checked_in', label: 'تم تسجيل الوصول' },
                 { value: 'checked_out', label: 'تم تسجيل المغادرة' },
@@ -1503,9 +1679,9 @@ export default function ReservationsList() {
               icon={<DownloadOutlined />}
               loading={exportLoading}
               onClick={handleExportExcel}
-              disabled={loading || filteredReservations.length === 0}
+              disabled={loading}
             >
-              تصدير Excel
+              تقرير اليوم Excel
             </Button>
           </Space>
         }
@@ -1516,6 +1692,7 @@ export default function ReservationsList() {
           dataSource={filteredReservations}
           loading={loading}
           rowClassName={(record) => record.status === 'cancelled' ? 'reservation-row-cancelled' : ''}
+          scroll={{ x: 'max-content' }}
           pagination={{
             current: currentPage,
             pageSize: perPage,
@@ -1549,11 +1726,13 @@ export default function ReservationsList() {
         footer={null}
       >
         {liveActionsReservation && (
-          <Flex gap={20} align="flex-start" style={{ marginTop: 8 }}>
+          // Phones: actions stacked above the history log instead of side by side
+          <Flex gap={20} align="flex-start" className="max-md:flex-col! max-md:items-stretch!" style={{ marginTop: 8 }}>
             <Space
               orientation="vertical"
               size={8}
-              style={{ width: historyDialogOpen ? 220 : '100%', flexShrink: 0 }}
+              className={historyDialogOpen ? 'w-full md:w-[220px]' : 'w-full'}
+              style={{ flexShrink: 0 }}
             >
               <Text type="secondary" style={{ fontSize: 12 }}>
                 {liveActionsReservation.customer?.name} — {getStatusTag(liveActionsReservation.status)}
@@ -1563,7 +1742,7 @@ export default function ReservationsList() {
 
             {historyDialogOpen && historyReservationId === liveActionsReservation.id && (
               <>
-                <Divider type="vertical" style={{ height: 'auto', alignSelf: 'stretch' }} />
+                <Divider type="vertical" className="max-md:hidden!" style={{ height: 'auto', alignSelf: 'stretch' }} />
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <Flex justify="space-between" align="center" style={{ marginBottom: 8 }}>
                     <Text strong style={{ fontSize: 13 }}>سجل تغييرات الحالة</Text>
@@ -1624,14 +1803,54 @@ export default function ReservationsList() {
             type="primary"
             danger={actionType === 'cancel'}
             loading={!!(selectedReservation && actionLoading[selectedReservation.id])}
+            disabled={actionType !== 'cancel' && keyCardsInput == null}
             onClick={handleDialogAction}
           >
             تأكيد
           </Button>,
         ]}
       >
-        {actionType === 'checkout' && selectedReservation ? (
+        {actionType === 'checkin' && selectedReservation ? (
+          <Space orientation="vertical" size={8} style={{ width: '100%', marginTop: 8 }}>
+            <Text>تسجيل وصول الحجز رقم <strong>{selectedReservation.id}</strong> — {selectedReservation.customer?.name}</Text>
+            <Text strong>عدد كروت الأبواب المسلّمة</Text>
+            <InputNumber
+              min={1}
+              max={20}
+              value={keyCardsInput}
+              onChange={v => setKeyCardsInput(v)}
+              style={{ width: '100%' }}
+              autoFocus
+            />
+            {keyCardsInput == null && <Text type="danger" style={{ fontSize: 12 }}>يرجى إدخال عدد الكروت</Text>}
+          </Space>
+        ) : actionType === 'checkout' && selectedReservation ? (
           <Space orientation="vertical" size={16} style={{ width: '100%', marginTop: 8 }}>
+            <div>
+              <Text strong style={{ display: 'block', marginBottom: 8 }}>
+                عدد كروت الأبواب المُرجعة
+                {selectedReservation.key_cards_issued != null && (
+                  <Text type="secondary"> (المسلّمة: {selectedReservation.key_cards_issued})</Text>
+                )}
+              </Text>
+              <InputNumber
+                min={0}
+                max={selectedReservation.key_cards_issued ?? 20}
+                value={keyCardsInput}
+                onChange={v => setKeyCardsInput(v)}
+                style={{ width: '100%' }}
+              />
+              {keyCardsInput == null && <Text type="danger" style={{ fontSize: 12 }}>يرجى إدخال عدد الكروت</Text>}
+              {keyCardsInput != null && selectedReservation.key_cards_issued != null
+                && keyCardsInput < selectedReservation.key_cards_issued && (
+                <Alert
+                  type="warning"
+                  showIcon
+                  style={{ marginTop: 8 }}
+                  message={`لم يُرجَع ${selectedReservation.key_cards_issued - keyCardsInput} كرت`}
+                />
+              )}
+            </div>
             {customerBalance !== null && customerBalance !== 0 && (
               <Alert
                 type="error"
@@ -1732,6 +1951,39 @@ export default function ReservationsList() {
         ) : (
           <Text>هل أنت متأكد من تنفيذ هذا الإجراء؟ لا يمكن التراجع عن بعض العمليات.</Text>
         )}
+      </Modal>
+
+      {/* Key Cards Edit Dialog */}
+      <Modal
+        open={!!keyCardsReservation}
+        onCancel={() => setKeyCardsReservation(null)}
+        title="كروت الأبواب"
+        footer={[
+          <Button key="cancel" onClick={() => setKeyCardsReservation(null)}>إلغاء</Button>,
+          <Button
+            key="submit"
+            type="primary"
+            loading={keyCardsSaving}
+            disabled={keyCardsEditValue == null}
+            onClick={handleSaveKeyCards}
+          >
+            حفظ
+          </Button>,
+        ]}
+      >
+        <Space orientation="vertical" size={8} style={{ width: '100%', marginTop: 8 }}>
+          <Text strong>عدد كروت الأبواب المسلّمة</Text>
+          <InputNumber
+            min={1}
+            max={20}
+            value={keyCardsEditValue}
+            onChange={v => setKeyCardsEditValue(v)}
+            style={{ width: '100%' }}
+          />
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            استخدم هذا عند تسليم كرت إضافي للنزيل أثناء الإقامة.
+          </Text>
+        </Space>
       </Modal>
 
       {/* Confirm Reservation — Notification Send Status Dialog */}
@@ -1859,6 +2111,85 @@ export default function ReservationsList() {
                 <Text style={{ fontSize: 13 }}>التكلفة الإضافية:</Text>
                 <Text strong style={{ fontSize: 13, color: '#1677ff' }}>
                   {calculateExtensionPrice().toLocaleString()} SDG
+                </Text>
+              </div>
+            </div>
+          )}
+        </Space>
+      </Modal>
+
+      {/* Change Dates Dialog (before check-in only) */}
+      <Modal
+        open={openChangeDates}
+        onCancel={() => !changeDatesLoading && setOpenChangeDates(false)}
+        title={`تعديل تواريخ الحجز #${selectedReservation?.id}`}
+        width={460}
+        footer={[
+          <Button key="cancel" onClick={() => setOpenChangeDates(false)} disabled={changeDatesLoading}>إلغاء</Button>,
+          <Button
+            key="submit"
+            type="primary"
+            loading={changeDatesLoading}
+            disabled={changeDatesNights <= 0}
+            onClick={handleChangeDates}
+          >
+            حفظ التعديل
+          </Button>,
+        ]}
+      >
+        <Space orientation="vertical" size={16} style={{ width: '100%', marginTop: 8 }}>
+          <Text type="secondary">
+            التواريخ الحالية: <strong>{selectedReservation && `${formatDate(selectedReservation.check_in_date)} - ${formatDate(selectedReservation.check_out_date)}`}</strong>
+          </Text>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <Text style={{ fontSize: 13, display: 'block', marginBottom: 4 }}>تاريخ الوصول</Text>
+              <DatePicker
+                style={{ width: '100%' }}
+                allowClear={false}
+                value={changeDatesForm.check_in_date ? dayjs(changeDatesForm.check_in_date) : null}
+                onChange={(d) => {
+                  if (!d) return
+                  const checkIn = d.format('YYYY-MM-DD')
+                  setChangeDatesForm(prev => ({
+                    check_in_date: checkIn,
+                    // Keep departure after arrival.
+                    check_out_date: prev.check_out_date && dayjs(prev.check_out_date).isAfter(d, 'day')
+                      ? prev.check_out_date
+                      : d.add(1, 'day').format('YYYY-MM-DD'),
+                  }))
+                }}
+              />
+            </div>
+            <div>
+              <Text style={{ fontSize: 13, display: 'block', marginBottom: 4 }}>تاريخ المغادرة</Text>
+              <DatePicker
+                style={{ width: '100%' }}
+                allowClear={false}
+                value={changeDatesForm.check_out_date ? dayjs(changeDatesForm.check_out_date) : null}
+                onChange={(d) => d && setChangeDatesForm(prev => ({ ...prev, check_out_date: d.format('YYYY-MM-DD') }))}
+                disabledDate={(current) => !!changeDatesForm.check_in_date && current && !current.isAfter(dayjs(changeDatesForm.check_in_date), 'day')}
+              />
+            </div>
+          </div>
+
+          {selectedReservation && changeDatesNights > 0 && (
+            <div className="rounded-md border border-border bg-muted p-3">
+              <div className="flex justify-between">
+                <Text style={{ fontSize: 13 }}>عدد الليالي:</Text>
+                <Text strong style={{ fontSize: 13 }}>{changeDatesNights} ليلة</Text>
+              </div>
+              <div className="flex justify-between" style={{ marginTop: 4 }}>
+                <Text style={{ fontSize: 13 }}>المبلغ الحالي:</Text>
+                <Text style={{ fontSize: 13 }}>
+                  {Number(selectedReservation.total_amount ?? 0).toLocaleString()} {selectedReservation.currency}
+                </Text>
+              </div>
+              <div className="flex justify-between" style={{ marginTop: 4 }}>
+                <Text style={{ fontSize: 13 }}>المبلغ الجديد:</Text>
+                <Text strong className="text-primary" style={{ fontSize: 13 }}>
+                  {calculateChangeDatesTotal().toLocaleString()} {selectedReservation.currency}
                 </Text>
               </div>
             </div>

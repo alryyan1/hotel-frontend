@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import apiClient from '@/api/axios'
 import { Modal, Form, Input, InputNumber, Select, Button, Divider, Typography, Row, Col } from 'antd'
 
@@ -11,7 +10,6 @@ interface CreateRoomDialogProps {
   editingRoom: any | null
   floors: any[]
   roomTypes: any[]
-  roomStatuses: any[]
   onSuccess: (roomId?: number) => void
   onError: (message: string) => void
 }
@@ -22,11 +20,9 @@ export default function CreateRoomDialog({
   editingRoom,
   floors,
   roomTypes,
-  roomStatuses,
   onSuccess,
   onError,
 }: CreateRoomDialogProps) {
-  const navigate = useNavigate()
   const [form] = Form.useForm()
   const [loading, setLoading] = useState(false)
 
@@ -39,7 +35,6 @@ export default function CreateRoomDialog({
         room_type_id: String(editingRoom.room_type_id),
         price_usd: editingRoom.price_usd,
         price_sdg: editingRoom.price_sdg,
-        room_status_id: String(editingRoom.room_status_id),
         beds: editingRoom.beds,
       })
     } else {
@@ -161,7 +156,6 @@ export default function CreateRoomDialog({
               <Select options={roomTypes.map((t: any) => ({ value: String(t.id), label: t.name }))} />
             </Form.Item>
           </Col>
-   
         </Row>
       </Form>
     </Modal>

@@ -89,7 +89,7 @@ export default function ServicesPage() {
 
       <Card className="border-border/40 shadow-lg">
         <CardContent className="pt-6">
-          <div className="flex justify-between items-center mb-6">
+          <div className="flex flex-wrap justify-between items-center gap-2 mb-6">
             <Button onClick={() => {
               setEditingService(null)
               setFormName('')

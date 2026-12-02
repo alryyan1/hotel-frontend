@@ -553,7 +553,7 @@ export default function CustomerLedger() {
   ]
 
   return (
-    <Flex vertical gap={16} style={{ padding: 24 }}>
+    <Flex vertical gap={16} className="p-2 sm:p-6">
       <Flex justify="space-between" align="center" wrap="wrap" gap={8}>
         <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/customers')}>
           العودة إلى العملاء

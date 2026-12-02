@@ -46,7 +46,7 @@ interface DashboardStats {
 }
 
 const statusConfig: Record<string, { label: string; color: string }> = {
-  pending: { label: 'في الانتظار', color: 'gold' },
+  pending: { label: 'حجز مبدئي', color: 'gold' },
   confirmed: { label: 'مؤكد', color: 'blue' },
   checked_in: { label: 'تم تسجيل الوصول', color: 'green' },
   checked_out: { label: 'تم تسجيل المغادرة', color: 'default' },
@@ -257,7 +257,7 @@ export default function Dashboard() {
   ]
 
   return (
-    <div className="flex flex-col gap-4 p-4">
+    <div className="flex flex-col gap-4 p-2 sm:p-4">
       <Space align="center" size={10}>
         <BarChartOutlined style={{ fontSize: 20, color: '#1677ff' }} />
         <Title level={4} style={{ margin: 0 }}>لوحة التحكم</Title>
@@ -301,7 +301,7 @@ export default function Dashboard() {
               valueStyle={{ color: '#1677ff' }}
             />
             <Text type="secondary" style={{ fontSize: 12 }}>
-              حجوزات معلقة: {stats?.pendingReservations || 0}
+              حجوزات مبدئية: {stats?.pendingReservations || 0}
             </Text>
           </Card>
         </Col>

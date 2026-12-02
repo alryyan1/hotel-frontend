@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
-import { Loader2 } from "lucide-react";
+import { Info, Loader2 } from "lucide-react";
+import { useAuth } from "@/contexts/AuthContext";
 import apiClient from "@/api/axios";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -25,6 +26,7 @@ interface Props {
 }
 
 export default function CloseShiftDialog({ open, onOpenChange, current, onClosed }: Props) {
+  const { user } = useAuth();
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -55,6 +57,17 @@ export default function CloseShiftDialog({ open, onOpenChange, current, onClosed
             تُحسب المبالغ المستلمة فعلاً فقط، وقيمة الحجوزات غير المدفوعة لا تدخل في الوردية.
           </DialogDescription>
         </DialogHeader>
+
+        {/* Closing someone else's shift: make it clear the close is recorded under this user */}
+        {current.shift && user && current.shift.opened_by !== user.id && (
+          <div className="flex items-start gap-2 rounded-lg border border-border bg-muted/50 p-3 text-sm">
+            <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+            <span>
+              هذه الوردية فتحها <b>{current.shift.opener?.name ?? "مستخدم آخر"}</b>، وسيتم تسجيل
+              الإغلاق باسمك (<b>{user.name}</b>).
+            </span>
+          </div>
+        )}
 
         {current.summary && (
           <>

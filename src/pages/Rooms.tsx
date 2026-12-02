@@ -305,7 +305,6 @@ export default function Rooms() {
         editingRoom={editingRoom}
         floors={floors}
         roomTypes={roomTypes}
-        roomStatuses={roomStatuses}
         onSuccess={handleDialogSuccess}
         onError={handleDialogError}
       />

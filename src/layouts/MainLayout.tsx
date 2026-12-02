@@ -22,6 +22,7 @@ import {
   ArrowDownCircle,
   ChevronRight,
   Clock,
+  CircleUser,
 } from "lucide-react";
 import NotificationBell from "@/components/NotificationBell";
 import NotificationServiceStatus from "@/components/NotificationServiceStatus";
@@ -199,7 +200,7 @@ export default function MainLayout() {
       >
         {/* Top bar */}
         <header className="w-full top-0 inset-x-0 z-40 border-b border-border/40 bg-card/95 backdrop-blur-xl supports-[backdrop-filter]:bg-card/60 shadow-sm">
-          <div className="flex items-center gap-3 px-4 h-16">
+          <div className="flex items-center gap-1.5 sm:gap-3 px-2 sm:px-4 h-16">
             <Button
               variant="ghost"
               size="sm"
@@ -214,22 +215,23 @@ export default function MainLayout() {
               )}
             </Button>
             <div
-              className="flex items-center gap-2 cursor-pointer hover:opacity-80 transition-opacity"
+              className="flex min-w-0 items-center gap-2 cursor-pointer hover:opacity-80 transition-opacity"
               onClick={() => navigate("/")}
               title="الانتقال إلى لوحة التحكم"
             >
               <img
                 src="/logo.png"
                 alt="Logo"
-                className="h-8 w-8 rounded-lg object-contain shadow-md"
+                className="h-8 w-8 shrink-0 rounded-lg object-contain shadow-md"
               />
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-base leading-none">
+              <div className="min-w-0">
+                <div className="flex min-w-0 items-center gap-2">
+                  {/* App name hidden on phones — the bar is full with shift/notification controls */}
+                  <span className="hidden sm:inline font-bold text-base leading-none">
                     نظام إدارة الفنادق
                   </span>
                   {branchName && (
-                    <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+                    <span className="truncate rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
                       {branchName}
                     </span>
                   )}
@@ -239,7 +241,7 @@ export default function MainLayout() {
                 </div>
               </div>
             </div>
-            <div className="ms-auto flex items-center gap-2">
+            <div className="ms-auto flex shrink-0 items-center gap-1 sm:gap-2">
               <ShiftAppBarControl />
               <NotificationServiceStatus />
               <NotificationBell />
@@ -249,7 +251,10 @@ export default function MainLayout() {
                     variant="ghost"
                     size="sm"
                     className="gap-2 px-2 hover:bg-accent transition-all duration-200"
+                    aria-label="حساب المستخدم"
                   >
+                    {/* Name is hidden on phones, so show an icon there instead of an empty button */}
+                    <CircleUser className="size-5 sm:hidden" />
                     <span className="hidden sm:inline text-sm font-medium">
                       {user?.name}
                     </span>
@@ -416,7 +421,7 @@ export default function MainLayout() {
 
           {/* Main content */}
           <main
-            className="flex-1 transition-all duration-300 flex justify-center"
+            className="min-w-0 flex-1 transition-all duration-300 flex justify-center"
             style={{
               marginRight:
                 window.innerWidth >= 768
@@ -426,7 +431,7 @@ export default function MainLayout() {
                   : 0,
             }}
           >
-            <div className={`container p-1 mx-auto w-full ${location.pathname.startsWith('/reservations-list') ? '' : 'max-w-7xl'}`}>
+            <div className={`container min-w-0 p-1 mx-auto w-full ${location.pathname.startsWith('/reservations-list') ? '' : 'max-w-7xl'}`}>
               <Outlet />
             </div>
           </main>

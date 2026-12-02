@@ -146,7 +146,7 @@ function CleaningNotifications() {
 
       <Card className="border-border/40 shadow-lg">
         <CardHeader>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle className="flex items-center gap-2">
               <Sparkles className="size-5 text-primary" />
               قائمة التنبيهات ({filteredNotifications.length})

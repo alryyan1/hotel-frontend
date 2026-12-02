@@ -111,9 +111,13 @@ export const formatMoney = (value: number | string | null | undefined) =>
 export const formatDateTime = (value: string | null | undefined) =>
   value ? new Date(value).toLocaleString("ar-EG", { dateStyle: "short", timeStyle: "short" }) : "-";
 
-export async function openShiftPdf(shiftId: number) {
+/** Opens the shift report PDF — the whole shift, or one user's report when userId is given (admins). */
+export async function openShiftPdf(shiftId: number, userId?: number) {
   try {
-    const response = await apiClient.get(`/shifts/${shiftId}/pdf`, { responseType: "blob" });
+    const response = await apiClient.get(`/shifts/${shiftId}/pdf`, {
+      responseType: "blob",
+      params: userId ? { user_id: userId } : undefined,
+    });
     const url = window.URL.createObjectURL(new Blob([response.data], { type: "application/pdf" }));
     const newWindow = window.open(url, "_blank");
     if (!newWindow) {
