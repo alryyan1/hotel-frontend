@@ -11,9 +11,11 @@ import {
   PictureOutlined,
   BellOutlined,
   LoginOutlined,
+  CustomerServiceOutlined,
 } from '@ant-design/icons'
 import { toast } from 'sonner'
 import WhatsAppNumberList from '@/components/settings/WhatsAppNumberList'
+import GeneralServiceList from '@/components/settings/GeneralServiceList'
 
 const { Text, Title } = Typography
 
@@ -401,8 +403,19 @@ export default function Settings() {
             title="تقرير المغادرة اليومي"
             description="يستلم ملف PDF بقائمة مغادرة اليوم تلقائياً الساعة 08:00 صباحاً"
           />
+          <WhatsAppNumberList
+            event="service_request"
+            title="طلبات خدمات النزلاء"
+            description="يستلم إشعاراً عند إرسال نزيل طلب خدمة من صفحة خدمات النزلاء"
+          />
         </Space>
       </div>
+    </Space>
+  )
+
+  const guestServicesTab = (
+    <Space orientation="vertical" size={16} style={{ width: '100%' }}>
+      <GeneralServiceList />
     </Space>
   )
 
@@ -435,6 +448,7 @@ export default function Settings() {
             { key: 'bank', label: 'الحسابات البنكية', icon: <BankOutlined />, children: bankTab },
             { key: 'images', label: 'الشعار والصور', icon: <PictureOutlined />, children: imagesTab },
             { key: 'checkin', label: 'تسجيل الوصول', icon: <LoginOutlined />, children: checkinTab },
+            { key: 'guest-services', label: 'خدمات النزلاء', icon: <CustomerServiceOutlined />, children: guestServicesTab },
             { key: 'notifications', label: 'الإشعارات', icon: <BellOutlined />, children: notificationsTab },
           ]}
         />

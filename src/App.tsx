@@ -31,6 +31,7 @@ import InventoryReceipts from "./pages/InventoryReceipts";
 import CleaningNotifications from "./pages/CleaningNotifications";
 import PublicReservations from "./pages/PublicReservations";
 import GiveawayPage from "./pages/GiveawayPage";
+import GuestServices from "./pages/GuestServices";
 import ServicesPage from "./pages/ServicesPage";
 import Shifts from "./pages/Shifts";
 import MainLayout from "./layouts/MainLayout";
@@ -82,6 +83,7 @@ function AppRoutes() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/book" element={<PublicReservations />} />
       <Route path="/giveaway" element={<GiveawayPage />} />
+      <Route path="/guest-services" element={<GuestServices />} />
       <Route
         element={token ? <MainLayout /> : <Navigate to="/login" replace />}
       >
