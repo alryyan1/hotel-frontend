@@ -8,36 +8,39 @@ import {
   SaveOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
+import CompanyGuestsField, { type CompanyGuestDraft } from '@/components/CompanyGuestsField'
 
 const { Text } = Typography
+
+export interface CustomerFormValues {
+  name: string
+  phone: string
+  national_id: string
+  address: string
+  date_of_birth: string
+  gender: string
+  type: string
+  email?: string
+  /** Company only: its guest list */
+  guests?: CompanyGuestDraft[]
+}
+
+export const emptyCustomerForm: CustomerFormValues = {
+  name: '',
+  phone: '',
+  national_id: '',
+  address: '',
+  date_of_birth: '',
+  gender: '',
+  type: 'individual',
+  guests: [],
+}
 
 interface CreateCustomerDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  customerForm: {
-    name: string
-    phone: string
-    national_id: string
-    address: string
-    date_of_birth: string
-    gender: string
-    type: string
-    email?: string
-    contact_name_1?: string
-    contact_name_2?: string
-  }
-  onCustomerFormChange: (form: {
-    name: string
-    phone: string
-    national_id: string
-    address: string
-    date_of_birth: string
-    gender: string
-    type: string
-    email?: string
-    contact_name_1?: string
-    contact_name_2?: string
-  }) => void
+  customerForm: CustomerFormValues
+  onCustomerFormChange: (form: CustomerFormValues) => void
   onCreateCustomer: () => void
   loading: boolean
 }
@@ -113,26 +116,9 @@ export default function CreateCustomerDialog({
         </Col>
 
         {isCompany && (
-          <>
-            <Col xs={24} sm={12}>
-              <Input
-                placeholder="اسم العميل 1"
-                prefix={<UserOutlined />}
-                value={customerForm.contact_name_1 || ''}
-                onChange={(e) => set({ contact_name_1: e.target.value })}
-                onPressEnter={handleEnterSubmit}
-              />
-            </Col>
-            <Col xs={24} sm={12}>
-              <Input
-                placeholder="اسم العميل 2"
-                prefix={<UserOutlined />}
-                value={customerForm.contact_name_2 || ''}
-                onChange={(e) => set({ contact_name_2: e.target.value })}
-                onPressEnter={handleEnterSubmit}
-              />
-            </Col>
-          </>
+          <Col span={24}>
+            <CompanyGuestsField value={customerForm.guests ?? []} onChange={(guests) => set({ guests })} />
+          </Col>
         )}
 
         <Col xs={24} sm={12}>

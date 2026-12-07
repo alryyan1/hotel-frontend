@@ -23,6 +23,7 @@ import {
   ChevronRight,
   Clock,
   CircleUser,
+  FileBarChart,
 } from "lucide-react";
 import NotificationBell from "@/components/NotificationBell";
 import NotificationServiceStatus from "@/components/NotificationServiceStatus";
@@ -269,7 +270,7 @@ export default function MainLayout() {
                       )}
                     </div>
                   </DropdownMenuLabel>
-                  {(hasPermission("/users") || hasPermission("/settings")) && (
+                  {(hasPermission("/users") || hasPermission("/settings") || hasPermission("/monthly-reports")) && (
                     <>
                       <DropdownMenuSeparator />
                       {hasPermission("/users") && (
@@ -282,6 +283,12 @@ export default function MainLayout() {
                         <DropdownMenuItem onClick={() => navigate("/settings")}>
                           <Settings className="size-4" />
                           الإعدادات
+                        </DropdownMenuItem>
+                      )}
+                      {hasPermission("/monthly-reports") && (
+                        <DropdownMenuItem onClick={() => navigate("/monthly-reports")}>
+                          <FileBarChart className="size-4" />
+                          التقارير الشهرية
                         </DropdownMenuItem>
                       )}
                     </>

@@ -33,8 +33,8 @@ import {
 } from "@ant-design/icons";
 import dayjs from "dayjs";
 import { toast } from "sonner";
-import CreateReservationDialog from "@/components/dialogs/CreateReservationDialog";
-import CreateCustomerDialog from "@/components/dialogs/CreateCustomerDialog";
+import CreateReservationDialog, { guestsPayload, type ReservationForm } from "@/components/dialogs/CreateReservationDialog";
+import CreateCustomerDialog, { emptyCustomerForm, type CustomerFormValues } from "@/components/dialogs/CreateCustomerDialog";
 
 const { Text, Title } = Typography;
 const { RangePicker } = DatePicker;
@@ -98,15 +98,8 @@ export default function Reservations() {
   const [selectedRooms, setSelectedRooms] = useState<any[]>([]);
   const [customers, setCustomers] = useState<any[]>([]);
   const [openCustomer, setOpenCustomer] = useState(false);
-  const [customerForm, setCustomerForm] = useState({
-    name: "",
-    phone: "",
-    national_id: "",
-    address: "",
-    date_of_birth: "",
-    gender: "",
-  });
-  const [form, setForm] = useState({
+  const [customerForm, setCustomerForm] = useState<CustomerFormValues>(emptyCustomerForm);
+  const [form, setForm] = useState<ReservationForm>({
     customer_id: "",
     currency: "SDG",
   });
@@ -303,6 +296,7 @@ export default function Reservations() {
         // Rooms without a USD price can only be billed in SDG.
         currency: selectedRooms.some((r) => r.price_usd == null) ? "SDG" : form.currency,
         rooms: selectedRooms.map((r) => ({ id: r.id })),
+        guests: guestsPayload(form, selectedRooms),
       };
       const { data } = await apiClient.post("/reservations", payload);
 
@@ -341,14 +335,7 @@ export default function Reservations() {
       setCustomers((prev) => [data, ...prev]);
       setForm((f) => ({ ...f, customer_id: data.id }));
       setOpenCustomer(false);
-      setCustomerForm({
-        name: "",
-        phone: "",
-        national_id: "",
-        address: "",
-        date_of_birth: "",
-        gender: "",
-      });
+      setCustomerForm(emptyCustomerForm);
       toast.success("تم إنشاء العميل");
     } catch {
       // Error toast is already shown by the apiClient response interceptor
@@ -488,6 +475,8 @@ export default function Reservations() {
                     isOccupied && currentReservation
                       ? daysUntil(currentReservation.check_out_date) < 0
                       : false;
+                  // Departure day reached, guest not checked out: a red reminder only — still bookable
+                  const departing = !isOccupied ? room.departing_reservation : null;
 
                   return (
                     <Col key={room.id} xs={24} sm={12} lg={8}>
@@ -520,7 +509,7 @@ export default function Reservations() {
                           cursor: "pointer",
                           height: "100%",
                           userSelect: "none",
-                          borderColor: isSelected ? token.colorPrimary : "#f0f0f0",
+                          borderColor: isSelected ? token.colorPrimary : departing ? token.colorError : "#f0f0f0",
                           borderWidth: isSelected ? 2 : 1,
                           boxShadow: isSelected
                             ? `0 0 0 3px color-mix(in srgb, ${token.colorPrimary} 12%, transparent)`
@@ -583,6 +572,10 @@ export default function Reservations() {
                             <Tag color="red" icon={<ClockCircleOutlined />} style={{ margin: 0 }}>
                               محجوزة
                             </Tag>
+                          ) : departing ? (
+                            <Tag color="red" icon={<ExclamationCircleFilled />} style={{ margin: 0 }}>
+                              لم يغادر بعد
+                            </Tag>
                           ) : (
                             <Tag color="green" style={{ margin: 0 }}>متاحة</Tag>
                           )}
@@ -644,7 +637,7 @@ export default function Reservations() {
                             border: "1px solid #f0f0f0",
                             borderRadius: 8,
                             padding: "8px 12px",
-                            marginBottom: isOccupied || upcomingReservations.length > 0 ? 12 : 0,
+                            marginBottom: isOccupied || departing || upcomingReservations.length > 0 ? 12 : 0,
                           }}
                         >
                           <Flex justify="space-between" align="baseline">
@@ -702,6 +695,31 @@ export default function Reservations() {
                             <Tag color={overdue ? "red" : "gold"} style={{ marginTop: 2 }}>
                               {daysLeftLabel(currentReservation.check_out_date)}
                             </Tag>
+                          </div>
+                        )}
+
+                        {departing && (
+                          <div
+                            style={{
+                              background: token.colorErrorBg,
+                              border: `1px solid ${token.colorErrorBorder}`,
+                              borderRadius: 8,
+                              padding: 10,
+                              marginBottom: upcomingReservations.length > 0 ? 8 : 0,
+                            }}
+                          >
+                            <Flex align="center" gap={6} style={{ marginBottom: 2 }}>
+                              <ExclamationCircleFilled style={{ color: token.colorError, fontSize: 13 }} />
+                              <Text strong style={{ fontSize: 12, color: token.colorErrorText }}>
+                                {daysUntil(departing.check_out_date) < 0
+                                  ? `تجاوز تاريخ المغادرة (${formatDate(departing.check_out_date)}) والنزيل لم يخرج`
+                                  : "اليوم تسجيل المغادرة والنزيل لم يخرج بعد"}{" "}
+                                — {departing.customer_name}
+                              </Text>
+                            </Flex>
+                            <Text style={{ fontSize: 12, color: token.colorErrorText }}>
+                              يرجى تذكيره بالمغادرة أو تمديد الحجز #{departing.id}
+                            </Text>
                           </div>
                         )}
 

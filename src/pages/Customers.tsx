@@ -35,7 +35,8 @@ import {
   DeleteOutlined,
 } from "@ant-design/icons";
 import { toast } from "sonner";
-import CreateCustomerDialog from "@/components/dialogs/CreateCustomerDialog";
+import CreateCustomerDialog, { type CustomerFormValues } from "@/components/dialogs/CreateCustomerDialog";
+import CompanyGuestsField, { companyGuestNames } from "@/components/CompanyGuestsField";
 import CustomerDocumentsDialog, {
   DOCUMENT_ACCEPT,
   uploadCustomerDocuments,
@@ -57,8 +58,7 @@ interface Customer {
   gender?: "male" | "female";
   type?: "individual" | "company";
   email?: string;
-  contact_name_1?: string;
-  contact_name_2?: string;
+  guests?: { id: number; name: string; phone?: string | null }[];
   created_at: string;
   updated_at: string;
   total_debit_sdg?: number | string | null;
@@ -138,7 +138,7 @@ export default function Customers() {
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(
     null,
   );
-  const [customerForm, setCustomerForm] = useState({
+  const [customerForm, setCustomerForm] = useState<CustomerFormValues>({
     name: "",
     phone: "",
     national_id: "",
@@ -147,8 +147,7 @@ export default function Customers() {
     gender: "",
     type: "individual",
     email: "",
-    contact_name_1: "",
-    contact_name_2: "",
+    guests: [],
   });
   const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   // Documents: one shared hidden file input; the row being uploaded to is kept in a ref
@@ -253,8 +252,7 @@ export default function Customers() {
         gender: "",
         type: "individual",
         email: "",
-        contact_name_1: "",
-        contact_name_2: "",
+        guests: [],
       });
       toast.success("تم إنشاء العميل بنجاح");
       // Refresh the list - go to first page to show the new customer
@@ -291,8 +289,7 @@ export default function Customers() {
         gender: "",
         type: "individual",
         email: "",
-        contact_name_1: "",
-        contact_name_2: "",
+        guests: [],
       });
       toast.success("تم تحديث العميل بنجاح");
       // Refresh to ensure data is up to date
@@ -374,8 +371,7 @@ export default function Customers() {
       gender: customer.gender || "",
       type: customer.type || "individual",
       email: customer.email || "",
-      contact_name_1: customer.contact_name_1 || "",
-      contact_name_2: customer.contact_name_2 || "",
+      guests: (customer.guests ?? []).map((g) => ({ id: g.id, name: g.name, phone: g.phone ?? "" })),
     });
     setOpenEdit(true);
   };
@@ -394,16 +390,13 @@ export default function Customers() {
       render: (_, customer) => (
         <div>
           <Text strong>{customer.name}</Text>
-          {customer.type === "company" &&
-            (customer.contact_name_1 || customer.contact_name_2) && (
-              <div>
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  {[customer.contact_name_1, customer.contact_name_2]
-                    .filter(Boolean)
-                    .join(" • ")}
-                </Text>
-              </div>
-            )}
+          {companyGuestNames(customer) && (
+            <div>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                {companyGuestNames(customer)}
+              </Text>
+            </div>
+          )}
         </div>
       ),
     },
@@ -610,14 +603,11 @@ export default function Customers() {
                           {customer.type === "company" ? "شركة" : "عميل عادي"}
                         </Tag>
                       </div>
-                      {customer.type === "company" &&
-                        (customer.contact_name_1 || customer.contact_name_2) && (
-                          <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                            {[customer.contact_name_1, customer.contact_name_2]
-                              .filter(Boolean)
-                              .join(" • ")}
-                          </p>
-                        )}
+                      {companyGuestNames(customer) && (
+                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                          {companyGuestNames(customer)}
+                        </p>
+                      )}
                       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
                         {customer.phone ? (
                           <a
@@ -817,34 +807,12 @@ export default function Customers() {
           </Col>
 
           {isCompanyForm && (
-            <>
-              <Col xs={24} sm={12}>
-                <Input
-                  placeholder="اسم العميل 1"
-                  prefix={<UserOutlined />}
-                  value={customerForm.contact_name_1}
-                  onChange={(e) =>
-                    setCustomerForm({
-                      ...customerForm,
-                      contact_name_1: e.target.value,
-                    })
-                  }
-                />
-              </Col>
-              <Col xs={24} sm={12}>
-                <Input
-                  placeholder="اسم العميل 2"
-                  prefix={<UserOutlined />}
-                  value={customerForm.contact_name_2}
-                  onChange={(e) =>
-                    setCustomerForm({
-                      ...customerForm,
-                      contact_name_2: e.target.value,
-                    })
-                  }
-                />
-              </Col>
-            </>
+            <Col span={24}>
+              <CompanyGuestsField
+                value={customerForm.guests ?? []}
+                onChange={(guests) => setCustomerForm({ ...customerForm, guests })}
+              />
+            </Col>
           )}
 
           <Col xs={24} sm={12}>

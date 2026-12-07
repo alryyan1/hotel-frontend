@@ -18,8 +18,8 @@ import {
 } from '@mui/material'
 import { Search as SearchIcon, CalendarToday as CalendarIcon, Add as AddIcon, CheckCircle as CheckCircleIcon } from '@mui/icons-material'
 import { toast } from 'sonner'
-import CreateReservationDialog from '@/components/dialogs/CreateReservationDialog'
-import CreateCustomerDialog from '@/components/dialogs/CreateCustomerDialog'
+import CreateReservationDialog, { guestsPayload, type ReservationForm } from '@/components/dialogs/CreateReservationDialog'
+import CreateCustomerDialog, { emptyCustomerForm, type CustomerFormValues } from '@/components/dialogs/CreateCustomerDialog'
 
 export default function PublicReservations() {
   const [checkIn, setCheckIn] = useState<string>('')
@@ -32,8 +32,8 @@ export default function PublicReservations() {
   const [selectedRooms, setSelectedRooms] = useState<any[]>([])
   const [customers, setCustomers] = useState<any[]>([])
   const [openCustomer, setOpenCustomer] = useState(false)
-  const [customerForm, setCustomerForm] = useState({ name: '', phone: '', national_id: '', address: '', date_of_birth: '', gender: '' })
-  const [form, setForm] = useState({
+  const [customerForm, setCustomerForm] = useState<CustomerFormValues>(emptyCustomerForm)
+  const [form, setForm] = useState<ReservationForm>({
     customer_id: '',
     currency: 'SDG'
   })
@@ -119,7 +119,8 @@ export default function PublicReservations() {
         check_in_date: checkIn,
         check_out_date: checkOut,
         currency: form.currency,
-        rooms: selectedRooms.map((r) => ({ id: r.id }))
+        rooms: selectedRooms.map((r) => ({ id: r.id })),
+        guests: guestsPayload(form, selectedRooms)
       }
       const { data } = await publicApiClient.post('/reservations', payload)
       
@@ -161,7 +162,7 @@ export default function PublicReservations() {
       setCustomers((prev)=>[data, ...prev])
       setForm((f)=>({ ...f, customer_id: data.id }))
       setOpenCustomer(false)
-      setCustomerForm({ name: '', phone: '', national_id: '', address: '', date_of_birth: '', gender: '' })
+      setCustomerForm(emptyCustomerForm)
       toast.success('تم إنشاء العميل')
     } catch (err: any) {
       // toast.error(err?.response?.data?.message || 'فشل إنشاء العميل')

@@ -7,6 +7,7 @@ import {
   PlusOutlined,
   PrinterOutlined,
   UndoOutlined,
+  UserOutlined,
   WarningOutlined,
 } from '@ant-design/icons'
 import {
@@ -31,6 +32,7 @@ import dayjs from 'dayjs'
 import apiClient from '../api/axios'
 import { useAuth } from '../contexts/AuthContext'
 import { useShift } from '../contexts/ShiftContext'
+import { companyGuestNames } from '@/components/CompanyGuestsField'
 
 const { Text, Title, Link: TypographyLink } = Typography
 const { TextArea } = Input
@@ -42,8 +44,7 @@ interface Customer {
   national_id?: string
   address?: string
   type?: 'individual' | 'company'
-  contact_name_1?: string
-  contact_name_2?: string
+  guests?: { id: number; name: string; phone?: string | null }[]
   document_path?: string
 }
 
@@ -71,6 +72,13 @@ interface LedgerEntry {
   rate?: number | null
   is_extension?: boolean
   operation_type?: 'extension' | 'transfer' | null
+  // Company bookings: who stayed, with their own arrival/departure dates
+  guests?: Array<{
+    name: string
+    stay_status: 'not_arrived' | 'in_house' | 'departed'
+    checked_in_at: string | null
+    checked_out_at: string | null
+  }>
   notes?: string | null
   paymentMethod?: string
   // Payment rows only: who recorded the payment and the shift it belongs to
@@ -139,6 +147,7 @@ export default function CustomerLedger() {
   const { user } = useAuth()
   const { current } = useShift()
   const [cancellingPaymentId, setCancellingPaymentId] = useState<number | null>(null)
+  const [cancellingExtensionId, setCancellingExtensionId] = useState<number | null>(null)
   // Hook form so the confirm dialog inherits the app's RTL ConfigProvider
   const [modal, modalContextHolder] = Modal.useModal()
   const [customer, setCustomer] = useState<Customer | null>(null)
@@ -358,6 +367,30 @@ export default function CustomerLedger() {
     })
   }
 
+  // Deletes the extension's charges and moves the check-out date back (ReservationController::cancelExtension).
+  // Only the reservation's latest extension can be undone — the backend refuses older ones.
+  const handleCancelExtension = (entry: LedgerEntry) => {
+    modal.confirm({
+      title: 'إلغاء التمديد',
+      content: `سيتم حذف قيد التمديد للحجز #${entry.reservation_id} (${entry.period ?? ''}) من كشف الحساب وإرجاع تاريخ المغادرة كما كان قبل التمديد. هل أنت متأكد؟`,
+      okText: 'إلغاء التمديد',
+      okButtonProps: { danger: true },
+      cancelText: 'تراجع',
+      onOk: async () => {
+        setCancellingExtensionId(entry.id)
+        try {
+          await apiClient.post(`/reservations/${entry.reservation_id}/cancel-extension`, { transaction_id: entry.id })
+          toast.success('تم إلغاء التمديد وحذف قيده من كشف الحساب')
+          await Promise.all([fetchLedger(), fetchReservations()])
+        } catch {
+          // apiClient already shows an error toast
+        } finally {
+          setCancellingExtensionId(null)
+        }
+      },
+    })
+  }
+
   const formatCurrency = (amount: number) => {
     if (isNaN(amount) || amount === null || amount === undefined) return '0'
     return new Intl.NumberFormat('en-US').format(amount)
@@ -439,6 +472,20 @@ export default function CustomerLedger() {
                   <Text  style={{ fontSize: 12 }}>
                     {entry.period}
                   </Text>
+                </div>
+              )}
+              {!!entry.guests?.length && (
+                <div style={{ marginTop: 4 }}>
+                  {entry.guests.map((g, i) => (
+                    <div key={i}>
+                      <Text type="secondary" style={{ fontSize: 12 }}>
+                        <UserOutlined /> {g.name}
+                        {g.checked_in_at
+                          ? ` (${g.checked_in_at} → ${g.checked_out_at ?? 'مقيم'})`
+                          : ' (لم يصل)'}
+                      </Text>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
@@ -583,10 +630,10 @@ export default function CustomerLedger() {
           <Descriptions column={{ xs: 1, sm: 2, md: 4 }} bordered size="middle">
             <Descriptions.Item label="الاسم">
               <Text strong>{customer.name}</Text>
-              {customer.type === 'company' && (customer.contact_name_1 || customer.contact_name_2) && (
+              {companyGuestNames(customer) && (
                 <div>
                   <Text type="secondary" style={{ fontSize: 12 }}>
-                    {[customer.contact_name_1, customer.contact_name_2].filter(Boolean).join(' • ')}
+                    النزلاء: {companyGuestNames(customer)}
                   </Text>
                 </div>
               )}
@@ -753,6 +800,24 @@ export default function CustomerLedger() {
                       </Text>
                     )
                   },
+                },
+                {
+                  title: 'إجراء',
+                  key: 'actions',
+                  align: 'center',
+                  render: (_, a) =>
+                    a.operation_type === 'extension' && a.reservation_id ? (
+                      <Button
+                        size="small"
+                        danger
+                        icon={<UndoOutlined />}
+                        loading={cancellingExtensionId === a.id}
+                        disabled={cancellingExtensionId !== null}
+                        onClick={() => handleCancelExtension(a)}
+                      >
+                        إلغاء التمديد
+                      </Button>
+                    ) : null,
                 },
               ]}
             />

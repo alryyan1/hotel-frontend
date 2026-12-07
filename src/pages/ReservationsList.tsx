@@ -14,6 +14,8 @@ import {
   PlusOutlined,
   SwapOutlined,
   KeyOutlined,
+  TeamOutlined,
+  UndoOutlined,
   WarningOutlined,
   WhatsAppOutlined,
 } from '@ant-design/icons'
@@ -22,6 +24,7 @@ import {
   Badge,
   Button,
   Card,
+  Checkbox,
   DatePicker,
   Divider,
   Flex,
@@ -45,6 +48,8 @@ import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import apiClient from '../api/axios'
 import { useAuth } from '../contexts/AuthContext'
+import ReservationGuestsDialog, { type ReservationGuest } from '@/components/dialogs/ReservationGuestsDialog'
+import { companyGuestNames } from '@/components/CompanyGuestsField'
 
 const { Text, Title } = Typography
 const { TextArea } = Input
@@ -98,7 +103,11 @@ interface Reservation {
     name: string
     phone?: string
     email?: string
+    type?: string
+    guests?: { id: number; name: string; phone?: string | null }[]
   }
+  // Company bookings: the people staying, each with their own arrival/departure
+  guests?: ReservationGuest[]
   rooms: Array<{
     id: number
     number: string
@@ -129,6 +138,8 @@ interface Reservation {
   transactions?: Array<{
     id: number
     type: string
+    operation_type?: string | null
+    reference?: string | null
     amount: number
     currency: string
     transaction_date: string
@@ -147,15 +158,24 @@ interface Customer {
   phone?: string
   national_id?: string
   type?: string
-  contact_name_1?: string
-  contact_name_2?: string
 }
 
 // A reservation bills in a single fixed currency; pick the matching room price.
 const roomRateFor = (room: { price_usd: number; price_sdg: number }, currency: string): number =>
   currency === 'USD' ? Number(room.price_usd ?? 0) : Number(room.price_sdg ?? 0)
 
-const paymentMethodLabels: Record<string, string> = { cash: 'نقدي', bankak: 'بنكك', Ocash: 'أوكاش', fawri: 'فوري' }
+// e.g. "4 نزلاء: 2 مقيم • 1 غادر"
+const guestsSummary = (guests: ReservationGuest[]) => {
+  const count = (status: ReservationGuest['stay_status']) => guests.filter((g) => g.stay_status === status).length
+  const parts = [
+    count('in_house') && `${count('in_house')} مقيم`,
+    count('departed') && `${count('departed')} غادر`,
+    count('not_arrived') && `${count('not_arrived')} لم يصل`,
+  ].filter(Boolean)
+  return `${guests.length} نزلاء: ${parts.join(' • ')}`
+}
+
+const paymentMethodLabels: Record<string, string> ={ cash: 'نقدي', bankak: 'بنكك', Ocash: 'أوكاش', fawri: 'فوري' }
 
 // e.g. "10/11/2026 03:45 م" — 12-hour clock with an Arabic صباحاً/مساءً marker.
 const formatDateTime12h = (value: string) => {
@@ -188,6 +208,8 @@ export default function ReservationsList() {
   const [reservations, setReservations] = useState<Reservation[]>([])
   const [loading, setLoading] = useState(false)
   const [exportLoading, setExportLoading] = useState(false)
+  // Day the daily report (التقرير اليومي) is for — today unless changed
+  const [reportDate, setReportDate] = useState(() => dayjs().format('YYYY-MM-DD'))
   const [reminderLoading, setReminderLoading] = useState(false)
   const [arrivalsPdfLoading, setArrivalsPdfLoading] = useState(false)
   const [departuresPdfLoading, setDeparturesPdfLoading] = useState(false)
@@ -217,6 +239,9 @@ export default function ReservationsList() {
   const [customerBalance, setCustomerBalance] = useState<number | null>(null)
   // Key card count entered in the check-in (issued) / check-out (returned) confirm dialog
   const [keyCardsInput, setKeyCardsInput] = useState<number | null>(null)
+  // Company reservation with several guests: who arrives with the reservation's check-in
+  const [checkInGuestIds, setCheckInGuestIds] = useState<number[]>([])
+  const [guestsReservation, setGuestsReservation] = useState<Reservation | null>(null)
   const [keyCardsReservation, setKeyCardsReservation] = useState<Reservation | null>(null)
   const [keyCardsEditValue, setKeyCardsEditValue] = useState<number | null>(null)
   const [keyCardsSaving, setKeyCardsSaving] = useState(false)
@@ -360,7 +385,10 @@ export default function ReservationsList() {
     if (!skipDialog) {
       setSelectedReservation(reservation)
       setActionType(action)
-      if (action === 'checkin') setKeyCardsInput(1)
+      if (action === 'checkin') {
+        setKeyCardsInput(1)
+        setCheckInGuestIds((reservation.guests ?? []).filter((g) => g.stay_status === 'not_arrived').map((g) => g.id))
+      }
       if (action === 'checkout') setKeyCardsInput(reservation.key_cards_issued ?? null)
       // Fetch customer balance for checkout
       if (action === 'checkout') {
@@ -384,6 +412,8 @@ export default function ReservationsList() {
           try {
             const checkinData = await apiClient.post(`/reservations/${reservation.id}/check-in`, {
               key_cards_issued: keyCardsInput,
+              // One guest (or none) arrives with the reservation as usual
+              ...(hasMultipleGuests(reservation) ? { guest_ids: checkInGuestIds } : {}),
             })
             updatedReservation = checkinData.data
             toast.success('تم تسجيل الوصول بنجاح')
@@ -475,6 +505,14 @@ export default function ReservationsList() {
         return newState
       })
     }
+  }
+
+  const hasMultipleGuests = (reservation: Reservation) => (reservation.guests?.length ?? 0) > 1
+
+  const handleGuestsUpdated = (updated: Reservation) => {
+    setReservations(prev => prev.map(r => (r.id === updated.id ? { ...r, ...updated, rooms: updated.rooms || r.rooms } : r)))
+    setGuestsReservation(prev => (prev && prev.id === updated.id ? { ...prev, ...updated } : prev))
+    refreshHistory(updated.id)
   }
 
   const handleDialogAction = async () => {
@@ -585,20 +623,9 @@ export default function ReservationsList() {
     try {
       setExportLoading(true)
 
-      // Build query parameters from current filters
-      const params: any = {}
-
-      if (statusFilter && statusFilter !== 'all') {
-        params.status = statusFilter
-      }
-
-      if (selectedCustomer) {
-        params.customer_id = selectedCustomer.id
-      }
-
-      if (createdAtFilter) {
-        params.created_at_date = createdAtFilter
-      }
+      // Daily report: every room's status on the chosen day
+      const reportDay = reportDate
+      const params = { date: reportDay }
 
       // Use axios to get the file with proper authentication
       const response = await apiClient.get('/reservations/export/excel', {
@@ -638,12 +665,7 @@ export default function ReservationsList() {
       const url = window.URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      // Daily report: the server limits it to one hotel day (12:00 → 11:59 next day) —
-      // the created_at_date filter if set, otherwise the current hotel day.
-      const now = new Date()
-      if (now.getHours() < 12) now.setDate(now.getDate() - 1)
-      const reportDay = createdAtFilter || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-      const filename = `reservations_${reportDay}.xlsx`
+      const filename = `daily_report_${reportDay}.xlsx`
       link.setAttribute('download', filename)
       link.style.display = 'none'
       document.body.appendChild(link)
@@ -901,6 +923,26 @@ export default function ReservationsList() {
     }
 
 
+    if (reservation.customer?.type === 'company' && reservation.status !== 'cancelled') {
+      const guestCount = reservation.guests?.length ?? 0
+      buttons.push(
+        <Button
+          key="guests"
+          block
+          color="cyan"
+          variant="outlined"
+          icon={<TeamOutlined />}
+          onClick={run(() => {
+            setActionsReservation(null)
+            setGuestsReservation(reservation)
+          })}
+          disabled={isLoading}
+        >
+          النزلاء{guestCount > 0 ? ` (${guestCount})` : ''}
+        </Button>,
+      )
+    }
+
     // Dates can only be changed before check-in.
     if (['pending', 'confirmed'].includes(reservation.status) && hasPermission('/reservations-list/edit-dates')) {
       buttons.push(
@@ -997,6 +1039,30 @@ export default function ReservationsList() {
           تمديد
         </Button>,
       )
+      if (hasExtension(reservation)) {
+        buttons.push(
+          <Popconfirm
+            key="cancelextension"
+            title="إلغاء التمديد"
+            description="سيتم حذف قيد آخر تمديد من كشف الحساب وإرجاع تاريخ المغادرة كما كان قبل التمديد."
+            okText="إلغاء التمديد"
+            cancelText="تراجع"
+            okButtonProps={{ danger: true }}
+            onConfirm={() => handleCancelExtension(reservation)}
+          >
+            <Button
+              block
+              danger
+              variant="outlined"
+              icon={<UndoOutlined />}
+              disabled={isLoading}
+              loading={isLoading && currentAction === 'cancelextension'}
+            >
+              إلغاء التمديد
+            </Button>
+          </Popconfirm>,
+        )
+      }
       buttons.push(
         <Button
           key="keycards"
@@ -1077,6 +1143,30 @@ export default function ReservationsList() {
       setHistoryReservationId(null)
       setHistoryLogs([])
       toast.success('تم حذف الحجز وقيوده من كشف الحساب')
+    } catch {
+      // apiClient's interceptor already toasts the error
+    } finally {
+      setActionLoading(prev => {
+        const next = { ...prev }
+        delete next[reservation.id]
+        return next
+      })
+    }
+  }
+
+  const hasExtension = (reservation: Reservation) =>
+    !!reservation.transactions?.some(
+      (t) => t.type === 'debit' && (t.operation_type === 'extension' || t.reference?.startsWith('EXT-')),
+    )
+
+  const handleCancelExtension = async (reservation: Reservation) => {
+    setActionLoading(prev => ({ ...prev, [reservation.id]: 'cancelextension' }))
+    try {
+      const { data } = await apiClient.post(`/reservations/${reservation.id}/cancel-extension`)
+      setReservations(prev => prev.map(r => (r.id === data.id ? { ...r, ...data } : r)))
+      setActionsReservation(null)
+      refreshHistory(data.id)
+      toast.success('تم إلغاء التمديد وحذف قيده من كشف الحساب')
     } catch {
       // apiClient's interceptor already toasts the error
     } finally {
@@ -1425,9 +1515,28 @@ export default function ReservationsList() {
           >
             {r.customer?.name || 'غير محدد'}
           </Text>
-          {r.customer?.type === 'company' && (r.customer as any)?.contact_name_1 && (
+          {r.customer?.type === 'company' && (r.guests?.length ?? 0) > 0 ? (
+            <Tooltip
+              title={r.guests!.map((g) => (
+                <div key={g.id}>
+                  {g.name} — {g.stay_status === 'in_house' ? 'مقيم' : g.stay_status === 'departed' ? 'غادر' : 'لم يصل'}
+                </div>
+              ))}
+            >
+              <Text
+                type="secondary"
+                style={{ fontSize: 12, display: 'block', cursor: 'pointer' }}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setGuestsReservation(r)
+                }}
+              >
+                <TeamOutlined /> {r.guests!.length === 1 ? r.guests![0]?.name : guestsSummary(r.guests!)}
+              </Text>
+            </Tooltip>
+          ) : companyGuestNames(r.customer) && (
             <Text type="secondary" style={{ fontSize: 12, display: 'block' }}>
-              {[(r.customer as any).contact_name_1, (r.customer as any).contact_name_2].filter(Boolean).join(' • ')}
+              {companyGuestNames(r.customer)}
             </Text>
           )}
           <Text type="secondary" style={{ fontSize: 12 }}>{r.customer?.phone || '-'}</Text>
@@ -1675,14 +1784,26 @@ export default function ReservationsList() {
             >
               تذكير مغادرة اليوم
             </Button>
-            <Button
-              icon={<DownloadOutlined />}
-              loading={exportLoading}
-              onClick={handleExportExcel}
-              disabled={loading}
-            >
-              تقرير اليوم Excel
-            </Button>
+            <Space.Compact>
+              <Tooltip title="تاريخ التقرير اليومي">
+                <DatePicker
+                  allowClear={false}
+                  format="DD/MM/YYYY"
+                  value={dayjs(reportDate)}
+                  onChange={(date) => date && setReportDate(date.format('YYYY-MM-DD'))}
+                  style={{ width: 130 }}
+                  aria-label="تاريخ التقرير اليومي"
+                />
+              </Tooltip>
+              <Button
+                icon={<DownloadOutlined />}
+                loading={exportLoading}
+                onClick={handleExportExcel}
+                disabled={loading}
+              >
+                التقرير اليومي
+              </Button>
+            </Space.Compact>
           </Space>
         }
       >
@@ -1791,6 +1912,16 @@ export default function ReservationsList() {
         )}
       </Modal>
 
+      <ReservationGuestsDialog
+        reservation={guestsReservation}
+        onOpenChange={(open) => !open && setGuestsReservation(null)}
+        onUpdated={handleGuestsUpdated}
+        onRequestReservationCheckout={(r) => {
+          setGuestsReservation(null)
+          handleAction(r, 'checkout', false)
+        }}
+      />
+
       {/* Confirmation Dialog */}
       <Modal
         open={openConfirm}
@@ -1803,7 +1934,10 @@ export default function ReservationsList() {
             type="primary"
             danger={actionType === 'cancel'}
             loading={!!(selectedReservation && actionLoading[selectedReservation.id])}
-            disabled={actionType !== 'cancel' && keyCardsInput == null}
+            disabled={
+              (actionType !== 'cancel' && keyCardsInput == null) ||
+              (actionType === 'checkin' && !!selectedReservation && hasMultipleGuests(selectedReservation) && checkInGuestIds.length === 0)
+            }
             onClick={handleDialogAction}
           >
             تأكيد
@@ -1823,6 +1957,25 @@ export default function ReservationsList() {
               autoFocus
             />
             {keyCardsInput == null && <Text type="danger" style={{ fontSize: 12 }}>يرجى إدخال عدد الكروت</Text>}
+            {hasMultipleGuests(selectedReservation) && (
+              <div style={{ marginTop: 8 }}>
+                <Text strong style={{ display: 'block', marginBottom: 4 }}>النزلاء الواصلون الآن</Text>
+                <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 6 }}>
+                  من لم يصل بعد يسجّل وصوله لاحقاً من "النزلاء"
+                </Text>
+                <Checkbox.Group
+                  value={checkInGuestIds}
+                  onChange={(ids) => setCheckInGuestIds(ids as number[])}
+                  style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
+                  options={(selectedReservation.guests ?? [])
+                    .filter((g) => g.stay_status === 'not_arrived')
+                    .map((g) => ({ label: g.name, value: g.id }))}
+                />
+                {checkInGuestIds.length === 0 && (
+                  <Text type="danger" style={{ fontSize: 12 }}>يرجى اختيار نزيل واحد على الأقل</Text>
+                )}
+              </div>
+            )}
           </Space>
         ) : actionType === 'checkout' && selectedReservation ? (
           <Space orientation="vertical" size={16} style={{ width: '100%', marginTop: 8 }}>
@@ -1851,6 +2004,16 @@ export default function ReservationsList() {
                 />
               )}
             </div>
+            {hasMultipleGuests(selectedReservation) && (
+              <Alert
+                type="info"
+                showIcon
+                message="سيتم تسجيل مغادرة النزلاء المقيمين"
+                description={
+                  (selectedReservation.guests ?? []).filter((g) => g.stay_status === 'in_house').map((g) => g.name).join('، ') || '-'
+                }
+              />
+            )}
             {customerBalance !== null && customerBalance !== 0 && (
               <Alert
                 type="error"

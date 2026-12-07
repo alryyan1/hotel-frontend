@@ -5,7 +5,7 @@ const projectFolder = 'hotel-backend'
 // Uncomment the line below to use your local backend: every request goes to
 // localhost and the branch choice is hidden on the login page.
 let localApiBase: string | null = null
-localApiBase = 'http://localhost/hotel-backend/public/api'
+//localApiBase = 'http://localhost/hotel-backend/public/api'
 
 /** Set when running against localhost; branches are ignored while it's set. */
 export const LOCAL_API_BASE: string | null = localApiBase

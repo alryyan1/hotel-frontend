@@ -25,6 +25,7 @@ import CustomerLedger from "./pages/CustomerLedger";
 import DeletedCustomers from "./pages/DeletedCustomers";
 import Users from "./pages/Users";
 import Settings from "./pages/Settings";
+import MonthlyReports from "./pages/MonthlyReports";
 import Inventory from "./pages/Inventory";
 import InventoryOrders from "./pages/InventoryOrders";
 import InventoryReceipts from "./pages/InventoryReceipts";
@@ -105,6 +106,7 @@ function AppRoutes() {
         <Route path="services" element={<PermissionGuard><ServicesPage /></PermissionGuard>} />
         <Route path="users" element={<PermissionGuard><Users /></PermissionGuard>} />
         <Route path="settings" element={<PermissionGuard><Settings /></PermissionGuard>} />
+        <Route path="monthly-reports" element={<PermissionGuard><MonthlyReports /></PermissionGuard>} />
       </Route>
       <Route
         path="*"

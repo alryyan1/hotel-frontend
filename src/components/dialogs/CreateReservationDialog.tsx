@@ -1,10 +1,32 @@
-import { Modal, Button, Radio, Tag, Alert, Space, Typography, Divider, Flex } from 'antd'
-import { WarningOutlined } from '@ant-design/icons'
+import { Modal, Button, Radio, Tag, Alert, Space, Typography, Divider, Flex, AutoComplete, Input } from 'antd'
+import { DeleteOutlined, PlusOutlined, TeamOutlined, WarningOutlined } from '@ant-design/icons'
 import { Autocomplete, TextField } from '@mui/material'
 import { useEffect } from 'react'
+import { toast } from 'sonner'
 import dayjs from 'dayjs'
+import { companyGuestNames } from '@/components/CompanyGuestsField'
 
 const { Text } = Typography
+
+export interface GuestDraft {
+  name: string
+  phone: string
+}
+
+export interface ReservationForm {
+  customer_id: string
+  currency: string
+  /** Company bookings only: guests per selected room id */
+  guests?: Record<string, GuestDraft[]>
+}
+
+/** The `guests` field of the create-reservation request: one entry per named guest. */
+export const guestsPayload = (form: ReservationForm, rooms: { id: number | string }[]) =>
+  rooms.flatMap((room) =>
+    (form.guests?.[String(room.id)] ?? [])
+      .filter((g) => g.name.trim())
+      .map((g) => ({ room_id: room.id, name: g.name.trim(), phone: g.phone.trim() || null })),
+  )
 
 interface CreateReservationDialogProps {
   open: boolean
@@ -13,11 +35,8 @@ interface CreateReservationDialogProps {
   selectedRooms: any[]
   checkIn: string
   checkOut: string
-  form: {
-    customer_id: string
-    currency: string
-  }
-  onFormChange: (form: { customer_id: string; currency: string }) => void
+  form: ReservationForm
+  onFormChange: (form: ReservationForm) => void
   onCreateReservation: () => void
   onOpenCustomerDialog: () => void
   loading: boolean
@@ -42,6 +61,42 @@ export default function CreateReservationDialog({
   const occupiedRooms = selectedRooms.filter((r: any) => r.is_occupied && r.current_reservation)
 
   const selectedCustomer = customers.find((c: any) => String(c.id) === String(form.customer_id)) || null
+  const isCompany = selectedCustomer?.type === 'company'
+  // The company's own guest list; a new name typed here is added to it on save
+  const companyGuests: { name: string; phone?: string | null }[] = isCompany ? selectedCustomer.guests ?? [] : []
+
+  // A company books for its staff: start every room with one empty guest row
+  useEffect(() => {
+    if (!isCompany) return
+    const missing = selectedRooms.filter((r: any) => !form.guests?.[String(r.id)]?.length)
+    if (missing.length === 0) return
+    const guests = { ...(form.guests ?? {}) }
+    missing.forEach((r: any) => (guests[String(r.id)] = [{ name: '', phone: '' }]))
+    onFormChange({ ...form, guests })
+  }, [isCompany, selectedRooms, form, onFormChange])
+
+  // Names already picked in this booking aren't offered again
+  const pickedNames = new Set(
+    Object.values(form.guests ?? {}).flat().map((g) => g.name.trim().toLowerCase()).filter(Boolean),
+  )
+
+  const roomGuests = (roomId: number | string) => form.guests?.[String(roomId)] ?? []
+  const setRoomGuests = (roomId: number | string, guests: GuestDraft[]) =>
+    onFormChange({ ...form, guests: { ...(form.guests ?? {}), [String(roomId)]: guests } })
+  const updateGuest = (roomId: number | string, index: number, patch: Partial<GuestDraft>) =>
+    setRoomGuests(roomId, roomGuests(roomId).map((g, i) => (i === index ? { ...g, ...patch } : g)))
+
+  const roomsMissingGuests = isCompany
+    ? selectedRooms.filter((r: any) => !roomGuests(r.id).some((g) => g.name.trim()))
+    : []
+
+  const handleSubmit = () => {
+    if (roomsMissingGuests.length > 0) {
+      toast.error(`يرجى إدخال اسم نزيل واحد على الأقل لكل غرفة (غرفة ${roomsMissingGuests.map((r: any) => r.number).join('، ')})`)
+      return
+    }
+    onCreateReservation()
+  }
 
   const nights = Math.max(1, dayjs(checkOut).diff(dayjs(checkIn), 'day'))
 
@@ -74,7 +129,7 @@ export default function CreateReservationDialog({
       width={520}
       footer={[
         <Button key="cancel" onClick={() => onOpenChange(false)}>إلغاء</Button>,
-        <Button key="submit" type="primary" loading={loading} onClick={onCreateReservation}>
+        <Button key="submit" type="primary" loading={loading} onClick={handleSubmit}>
           حفظ
         </Button>,
       ]}
@@ -118,13 +173,13 @@ export default function CreateReservationDialog({
             filterOptions={(options, { inputValue }) => {
               const q = inputValue.toLowerCase()
               return options.filter((c: any) => {
-                const contacts = [c.contact_name_1, c.contact_name_2].filter(Boolean).join(' ')
+                const contacts = companyGuestNames(c)
                 const text = [c.name, contacts, c.phone, c.email].filter(Boolean).join(' ').toLowerCase()
                 return text.includes(q)
               })
             }}
             renderOption={(props, c: any) => {
-              const contacts = [c.contact_name_1, c.contact_name_2].filter(Boolean).join(' • ')
+              const contacts = companyGuestNames(c)
               return (
                 <li {...props} key={c.id}>
                   <div>
@@ -148,6 +203,67 @@ export default function CreateReservationDialog({
         </div>
 
         <Button block onClick={onOpenCustomerDialog}>عميل جديد</Button>
+
+        {isCompany && (
+          <div>
+            <Text strong style={{ display: 'block', marginBottom: 4 }}>
+              <TeamOutlined /> نزلاء الشركة
+            </Text>
+            <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 8 }}>
+              اختر من نزلاء الشركة، أو اكتب اسماً جديداً ليُضاف إلى قائمتها. نزيل واحد على الأقل لكل غرفة، وإذا كان في الغرفة أكثر من نزيل يسجّل كل واحد وصوله ومغادرته بشكل منفصل.
+            </Text>
+            <Space orientation="vertical" size={10} style={{ width: '100%' }}>
+              {selectedRooms.map((room: any) => (
+                <div key={room.id} style={{ border: '1px solid #f0f0f0', borderRadius: 8, padding: 8 }}>
+                  <Text strong style={{ fontSize: 13, display: 'block', marginBottom: 6 }}>غرفة {room.number}</Text>
+                  <Space orientation="vertical" size={6} style={{ width: '100%' }}>
+                    {roomGuests(room.id).map((guest, index) => (
+                      <Flex key={index} gap={6} align="center">
+                        <AutoComplete
+                          style={{ flex: 2 }}
+                          value={guest.name}
+                          placeholder="اسم النزيل"
+                          options={companyGuests
+                            .filter((s) => !pickedNames.has(s.name.trim().toLowerCase()))
+                            .filter((s) => !guest.name || s.name.toLowerCase().includes(guest.name.toLowerCase()))
+                            .map((s) => ({ value: s.name, label: s.phone ? `${s.name} — ${s.phone}` : s.name }))}
+                          onChange={(value) => updateGuest(room.id, index, { name: value })}
+                          onSelect={(value) => {
+                            const match = companyGuests.find((s) => s.name === value)
+                            updateGuest(room.id, index, { name: value, phone: guest.phone || match?.phone || '' })
+                          }}
+                        />
+                        <Input
+                          style={{ flex: 1 }}
+                          dir="ltr"
+                          value={guest.phone}
+                          placeholder="الهاتف"
+                          onChange={(e) => updateGuest(room.id, index, { phone: e.target.value })}
+                        />
+                        <Button
+                          type="text"
+                          danger
+                          icon={<DeleteOutlined />}
+                          aria-label="حذف النزيل"
+                          disabled={roomGuests(room.id).length <= 1}
+                          onClick={() => setRoomGuests(room.id, roomGuests(room.id).filter((_, i) => i !== index))}
+                        />
+                      </Flex>
+                    ))}
+                    <Button
+                      type="dashed"
+                      size="small"
+                      icon={<PlusOutlined />}
+                      onClick={() => setRoomGuests(room.id, [...roomGuests(room.id), { name: '', phone: '' }])}
+                    >
+                      إضافة نزيل
+                    </Button>
+                  </Space>
+                </div>
+              ))}
+            </Space>
+          </div>
+        )}
 
         {!usdAvailable ? (
           <div>

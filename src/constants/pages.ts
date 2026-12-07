@@ -23,6 +23,7 @@ export const ALL_PAGES: PageDef[] = [
   { path: '/cleaning-notifications',label: 'تنبيهات النظافة',   group: 'العمليات' },
   { path: '/users',                 label: 'المستخدمين',        group: 'الإدارة' },
   { path: '/settings',              label: 'الإعدادات',         group: 'الإدارة' },
+  { path: '/monthly-reports',       label: 'التقارير الشهرية',  group: 'الإدارة' },
 ]
 
 export const PAGES_BY_GROUP: Record<string, PageDef[]> = ALL_PAGES.reduce(
