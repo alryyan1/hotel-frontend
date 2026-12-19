@@ -17,6 +17,7 @@ function CurrencyCard({
   reservations,
   services,
   total,
+  expenses,
 }: {
   icon: typeof Wallet;
   title: string;
@@ -24,6 +25,8 @@ function CurrencyCard({
   reservations: number | undefined;
   services: number | undefined;
   total: number;
+  /** SDG only: expenses paid in the shift, shown with the resulting net */
+  expenses?: number;
 }) {
   return (
     <div className="overflow-hidden rounded-xl border bg-card">
@@ -40,9 +43,15 @@ function CurrencyCard({
           <dt className="text-muted-foreground">إيرادات الخدمات</dt>
           <dd className="tabular-nums">{formatMoney(services)} {unit}</dd>
         </div>
+        {expenses !== undefined && (
+          <div className="flex items-center justify-between px-4 py-2">
+            <dt className="text-muted-foreground">المصروفات</dt>
+            <dd className="tabular-nums text-destructive">−{formatMoney(expenses)} {unit}</dd>
+          </div>
+        )}
         <div className="flex items-center justify-between bg-primary/5 px-4 py-2.5">
-          <dt className="font-semibold">الإجمالي</dt>
-          <dd className="text-lg font-bold tabular-nums text-primary">{formatMoney(total)} {unit}</dd>
+          <dt className="font-semibold">{expenses !== undefined ? "الصافي" : "الإجمالي"}</dt>
+          <dd className="text-lg font-bold tabular-nums text-primary">{formatMoney(total - (expenses ?? 0))} {unit}</dd>
         </div>
       </dl>
     </div>
@@ -80,6 +89,7 @@ export default function ShiftMethodTable({ summary }: { summary: ShiftSummary })
           reservations={summary.total_revenue}
           services={summary.total_service_revenue}
           total={netOf(summary)}
+          expenses={summary.total_expenses ? Number(summary.total_expenses) : undefined}
         />
         <CurrencyCard
           icon={DollarSign}

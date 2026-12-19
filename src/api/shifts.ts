@@ -25,6 +25,9 @@ export interface ShiftSummary {
   revenue_by_method?: Record<string, number>;
   services_by_method?: Record<string, number>;
   total_debits: number;
+  /** Expenses (always SDG) paid during the shift */
+  total_expenses?: number;
+  expenses_by_method?: Record<string, number>;
   net_profit: number;
   date_from?: string;
   date_to?: string;
@@ -80,6 +83,15 @@ export interface ShiftDetails {
     service?: { name: string } | null;
     room?: { number: string } | null;
     reservation?: { customer?: ShiftUserRef | null } | null;
+    user?: ShiftUserRef | null;
+  }>;
+  costs?: Array<{
+    id: number;
+    description: string;
+    amount: string;
+    payment_method: string | null;
+    date: string;
+    cost_category?: { name: string } | null;
     user?: ShiftUserRef | null;
   }>;
 }

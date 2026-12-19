@@ -14,7 +14,7 @@ interface NotificationNumber {
 }
 
 interface WhatsAppNumberListProps {
-  event: 'confirmation' | 'cancellation' | 'cleaning' | 'arrivals_report' | 'departures_report' | 'service_request'
+  event: 'confirmation' | 'cancellation' | 'cleaning' | 'arrivals_report' | 'departures_report' | 'service_request' | 'cleaning_supervisor'
   title: string
   description?: string
 }

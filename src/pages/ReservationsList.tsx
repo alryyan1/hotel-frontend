@@ -629,7 +629,8 @@ export default function ReservationsList() {
 
       // Use axios to get the file with proper authentication
       const response = await apiClient.get('/reservations/export/excel', {
-        params: params,
+        // _t: a fresh URL each time, so no cached copy is ever reused
+        params: { ...params, _t: Date.now() },
         responseType: 'blob',
       })
 

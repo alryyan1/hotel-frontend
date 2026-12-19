@@ -30,11 +30,16 @@ import Inventory from "./pages/Inventory";
 import InventoryOrders from "./pages/InventoryOrders";
 import InventoryReceipts from "./pages/InventoryReceipts";
 import CleaningNotifications from "./pages/CleaningNotifications";
+import CleaningRecords from "./pages/CleaningRecords";
+import CleaningStaff from "./pages/CleaningStaff";
 import PublicReservations from "./pages/PublicReservations";
 import GiveawayPage from "./pages/GiveawayPage";
 import GuestServices from "./pages/GuestServices";
 import ServicesPage from "./pages/ServicesPage";
 import Shifts from "./pages/Shifts";
+import Costs from "./pages/Costs";
+import Accountant from "./pages/Accountant";
+import MonthlyReport from "./pages/MonthlyReport";
 import MainLayout from "./layouts/MainLayout";
 import { Toaster } from "./components/ui/sonner";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
@@ -102,6 +107,11 @@ function AppRoutes() {
         <Route path="inventory-orders" element={<PermissionGuard><InventoryOrders /></PermissionGuard>} />
         <Route path="inventory-receipts" element={<PermissionGuard><InventoryReceipts /></PermissionGuard>} />
         <Route path="cleaning-notifications" element={<PermissionGuard><CleaningNotifications /></PermissionGuard>} />
+        <Route path="cleaning-records" element={<PermissionGuard><CleaningRecords /></PermissionGuard>} />
+        <Route path="cleaning-staff" element={<PermissionGuard><CleaningStaff /></PermissionGuard>} />
+        <Route path="costs" element={<PermissionGuard><Costs /></PermissionGuard>} />
+        <Route path="accountant" element={<PermissionGuard><Accountant /></PermissionGuard>} />
+        <Route path="monthly-report" element={<PermissionGuard><MonthlyReport /></PermissionGuard>} />
         <Route path="shifts" element={<PermissionGuard><Shifts /></PermissionGuard>} />
         <Route path="services" element={<PermissionGuard><ServicesPage /></PermissionGuard>} />
         <Route path="users" element={<PermissionGuard><Users /></PermissionGuard>} />

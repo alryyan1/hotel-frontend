@@ -24,6 +24,11 @@ import {
   Clock,
   CircleUser,
   FileBarChart,
+  Sparkles,
+  BellRing,
+  Receipt,
+  Calculator,
+  CalendarRange,
 } from "lucide-react";
 import NotificationBell from "@/components/NotificationBell";
 import NotificationServiceStatus from "@/components/NotificationServiceStatus";
@@ -93,6 +98,21 @@ const navigationGroups = [
     icon: <DollarSign className="size-5" />,
     items: [
       {
+        to: "/costs",
+        label: "المصاريف",
+        icon: <Receipt className="size-5" />,
+      },
+      {
+        to: "/accountant",
+        label: "الحسابات",
+        icon: <Calculator className="size-5" />,
+      },
+      {
+        to: "/monthly-report",
+        label: "التقرير الشهري",
+        icon: <CalendarRange className="size-5" />,
+      },
+      {
         to: "/shifts",
         label: "الورديات",
         icon: <Clock className="size-5" />,
@@ -120,13 +140,21 @@ const navigationGroups = [
       },
     ],
   },
-  // "الخدمات" group (تنبيهات النظافة، خدمات اضافية) hidden from the sidebar for now;
-  // the routes still exist. Restore this entry (and the Sparkles import) to show it again:
+  {
+    title: "النظافة",
+    icon: <Sparkles className="size-5" />,
+    items: [
+      { to: "/cleaning-notifications", label: "تنبيهات النظافة", icon: <BellRing className="size-5" /> },
+      { to: "/cleaning-records", label: "سجل النظافة", icon: <Sparkles className="size-5" /> },
+      { to: "/cleaning-staff", label: "عمّال النظافة", icon: <UsersIcon className="size-5" /> },
+    ],
+  },
+  // "الخدمات" group (خدمات اضافية) hidden from the sidebar for now; the route still
+  // exists. Restore this entry to show it again:
   // {
   //   title: "الخدمات",
   //   icon: <Sparkles className="size-5" />,
   //   items: [
-  //     { to: "/cleaning-notifications", label: "تنبيهات النظافة", icon: <Sparkles className="size-5" /> },
   //     { to: "/services", label: "خدمات اضافية", icon: <Sparkles className="size-5" /> },
   //   ],
   // },

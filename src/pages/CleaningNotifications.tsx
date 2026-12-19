@@ -1,324 +1,262 @@
 import { useEffect, useState } from 'react'
-import apiClient from '../api/axios'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Badge } from '@/components/ui/badge'
+import { BellRing, CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, Loader2, Sparkles, User, X } from 'lucide-react'
 import { toast } from 'sonner'
-import { PageHeader } from '@/components/ui/page-header'
-import { Sparkles, CheckCircle2, XCircle, Calendar, Building2, User } from 'lucide-react'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Textarea } from '@/components/ui/textarea'
-import { Label } from '@/components/ui/label'
 import dayjs from 'dayjs'
+import apiClient from '@/api/axios'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import { cn } from '@/lib/utils'
+import CleaningDoneDialog from '@/components/cleaning/CleaningDoneDialog'
+import CleaningSectionHeader, { StatTile } from '@/components/cleaning/CleaningSectionHeader'
+
+type Status = 'pending' | 'completed' | 'dismissed'
+type Filter = Status | 'all'
 
 interface CleaningNotification {
   id: number
   room_id: number
   reservation_id: number | null
   type: 'checkout' | 'periodic'
-  status: 'pending' | 'completed' | 'dismissed'
+  status: Status
   notes: string | null
   notified_at: string | null
   completed_at: string | null
   created_at: string
-  updated_at: string
-  room?: {
-    id: number
-    number: string
-    floor?: {
-      name: string
-    }
-  }
-  reservation?: {
-    id: number
-    customer?: {
-      name: string
-    }
-  }
+  room?: { id: number; number: string; floor?: { name: string } }
+  reservation?: { id: number; customer?: { name: string } }
 }
 
-function CleaningNotifications() {
+const FILTERS: { key: Filter; label: string }[] = [
+  { key: 'pending', label: 'قيد الانتظار' },
+  { key: 'completed', label: 'مكتملة' },
+  { key: 'dismissed', label: 'ملغاة' },
+  { key: 'all', label: 'الكل' },
+]
+
+const TYPE_LABEL: Record<CleaningNotification['type'], string> = {
+  checkout: 'بعد المغادرة',
+  periodic: 'دوري (كل يومين)',
+}
+
+const STATUS_BADGE: Record<Status, { label: string; variant: 'secondary' | 'success' | 'outline' }> = {
+  pending: { label: 'قيد الانتظار', variant: 'secondary' },
+  completed: { label: 'مكتملة', variant: 'success' },
+  dismissed: { label: 'ملغاة', variant: 'outline' },
+}
+
+const formatDate = (value: string | null) => {
+  if (!value) return '—'
+  const d = dayjs(value)
+  return `${d.format('DD/MM/YYYY hh:mm')} ${d.hour() < 12 ? 'ص' : 'م'}`
+}
+
+/** تنبيهات النظافة: apartments waiting to be cleaned (after checkout / periodic). */
+export default function CleaningNotifications() {
+  const [filter, setFilter] = useState<Filter>('pending')
+  const [page, setPage] = useState(1)
+  const [lastPage, setLastPage] = useState(1)
   const [notifications, setNotifications] = useState<CleaningNotification[]>([])
-  const [loading, setLoading] = useState(false)
-  const [filterStatus, setFilterStatus] = useState<'pending' | 'all' | 'completed'>('pending')
-  const [openCompleteDialog, setOpenCompleteDialog] = useState(false)
-  const [selectedNotification, setSelectedNotification] = useState<CleaningNotification | null>(null)
-  const [completeNotes, setCompleteNotes] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [counts, setCounts] = useState<{ pending: number; completedToday: number } | null>(null)
+  const [cleaningRoom, setCleaningRoom] = useState<{ id: number; number: string } | null>(null)
+  const [dismissing, setDismissing] = useState<CleaningNotification | null>(null)
+  const [dismissBusy, setDismissBusy] = useState(false)
+
+  const load = async () => {
+    setLoading(true)
+    try {
+      const [listRes, countRes] = await Promise.all([
+        apiClient.get('/cleaning-notifications', { params: { status: filter, page } }),
+        apiClient.get('/cleaning-notifications/count'),
+      ])
+      setNotifications(listRes.data?.data ?? [])
+      setLastPage(listRes.data?.last_page ?? 1)
+      setCounts({ pending: countRes.data?.count ?? 0, completedToday: countRes.data?.completed_today ?? 0 })
+    } catch {
+      // apiClient's interceptor already toasts the error
+    } finally {
+      setLoading(false)
+    }
+  }
 
   useEffect(() => {
-    fetchNotifications()
-  }, [filterStatus])
+    load()
+  }, [filter, page])
 
-  const fetchNotifications = async () => {
+  const dismiss = async () => {
+    if (!dismissing) return
+    setDismissBusy(true)
     try {
-      setLoading(true)
-      const params: any = {}
-      if (filterStatus !== 'all') {
-        params.status = filterStatus
-      }
-      const { data } = await apiClient.get('/cleaning-notifications', { params })
-      setNotifications(data?.data || data || [])
-    } catch (e) {
-      console.error('Failed to fetch cleaning notifications', e)
-      toast.error('فشل تحميل تنبيهات النظافة')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleComplete = async () => {
-    if (!selectedNotification) return
-
-    try {
-      setLoading(true)
-      await apiClient.post(`/cleaning-notifications/${selectedNotification.id}/complete`, {
-        notes: completeNotes
-      })
-      toast.success('تم تعليم التنبيه كمكتمل')
-      setOpenCompleteDialog(false)
-      setSelectedNotification(null)
-      setCompleteNotes('')
-      fetchNotifications()
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || 'فشل تحديث التنبيه')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleDismiss = async (notification: CleaningNotification) => {
-    if (!confirm('هل أنت متأكد من إلغاء هذا التنبيه؟')) return
-
-    try {
-      setLoading(true)
-      await apiClient.post(`/cleaning-notifications/${notification.id}/dismiss`)
+      await apiClient.post(`/cleaning-notifications/${dismissing.id}/dismiss`)
       toast.success('تم إلغاء التنبيه')
-      fetchNotifications()
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || 'فشل إلغاء التنبيه')
+      setDismissing(null)
+      await load()
+    } catch {
+      // apiClient's interceptor already toasts the error
     } finally {
-      setLoading(false)
+      setDismissBusy(false)
     }
   }
 
-  const openCompleteDialogHandler = (notification: CleaningNotification) => {
-    setSelectedNotification(notification)
-    setCompleteNotes('')
-    setOpenCompleteDialog(true)
-  }
-
-  const getTypeLabel = (type: string) => {
-    switch (type) {
-      case 'checkout': return 'بعد المغادرة'
-      case 'periodic': return 'دوري (كل يومين)'
-      default: return type
-    }
-  }
-
-  const getTypeBadgeVariant = (type: string) => {
-    switch (type) {
-      case 'checkout': return 'default'
-      case 'periodic': return 'secondary'
-      default: return 'outline'
-    }
-  }
-
-  const formatDate = (dateString: string | null) => {
-    if (!dateString) return 'غير محدد'
-    return dayjs(dateString).format('DD/MM/YYYY HH:mm')
-  }
-
-  const filteredNotifications = notifications.filter(n => {
-    if (filterStatus === 'all') return true
-    return n.status === filterStatus
-  })
-
-  const pendingCount = notifications.filter(n => n.status === 'pending').length
+  const roomLabel = (n: CleaningNotification) => n.room?.number ?? `#${n.room_id}`
 
   return (
-    <div className="space-y-6">
-      <PageHeader
+    <div className="flex flex-col gap-5 p-2 sm:p-4">
+      <CleaningSectionHeader
         title="تنبيهات النظافة"
-        description="إدارة تنبيهات تنظيف الغرف"
-        icon="🧹"
+        description="الشقق التي تنتظر النظافة بعد المغادرة أو النظافة الدورية"
+        icon={<BellRing />}
       />
 
-      <Card className="border-border/40 shadow-lg">
-        <CardHeader>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle className="flex items-center gap-2">
-              <Sparkles className="size-5 text-primary" />
-              قائمة التنبيهات ({filteredNotifications.length})
-              {pendingCount > 0 && (
-                <Badge variant="destructive" className="mr-2">
-                  {pendingCount} قيد الانتظار
-                </Badge>
-              )}
-            </CardTitle>
-            <div className="flex items-center gap-2">
-              <Button
-                variant={filterStatus === 'pending' ? 'default' : 'outline'}
-                size="sm"
-                onClick={() => setFilterStatus('pending')}
-              >
-                قيد الانتظار ({notifications.filter(n => n.status === 'pending').length})
-              </Button>
-              <Button
-                variant={filterStatus === 'completed' ? 'default' : 'outline'}
-                size="sm"
-                onClick={() => setFilterStatus('completed')}
-              >
-                مكتملة ({notifications.filter(n => n.status === 'completed').length})
-              </Button>
-              <Button
-                variant={filterStatus === 'all' ? 'default' : 'outline'}
-                size="sm"
-                onClick={() => setFilterStatus('all')}
-              >
-                الكل
-              </Button>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent>
-          <div className="rounded-md border">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="text-center">الغرفة</TableHead>
-                  <TableHead className="text-center">النوع</TableHead>
-                  <TableHead className="text-center">العميل</TableHead>
-                  <TableHead className="text-center">الحالة</TableHead>
-                  <TableHead className="text-center">تاريخ التنبيه</TableHead>
-                  <TableHead className="text-center">الإجراءات</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredNotifications.map((notification) => (
-                  <TableRow key={notification.id}>
-                    <TableCell className="text-center">
-                      <div className="flex items-center justify-center gap-2">
-                        <Building2 className="size-4 text-muted-foreground" />
-                        <span className="font-medium">
-                          {notification.room?.number || `#${notification.room_id}`}
-                        </span>
-                        {notification.room?.floor && (
-                          <span className="text-sm text-muted-foreground">
-                            ({notification.room.floor.name})
-                          </span>
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-center">
-                      <Badge variant={getTypeBadgeVariant(notification.type)}>
-                        {getTypeLabel(notification.type)}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-center">
-                      {notification.reservation?.customer ? (
-                        <div className="flex items-center justify-center gap-2">
-                          <User className="size-4 text-muted-foreground" />
-                          {notification.reservation.customer.name}
-                        </div>
-                      ) : (
-                        <span className="text-muted-foreground">غير محدد</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-center">
-                      <Badge 
-                        variant={
-                          notification.status === 'pending' ? 'default' :
-                          notification.status === 'completed' ? 'secondary' : 'outline'
-                        }
-                      >
-                        {notification.status === 'pending' ? 'قيد الانتظار' :
-                         notification.status === 'completed' ? 'مكتملة' : 'ملغاة'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-center">
-                      <div className="flex items-center justify-center gap-2">
-                        <Calendar className="size-3 text-muted-foreground" />
-                        {formatDate(notification.notified_at || notification.created_at)}
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-center">
-                      <div className="flex items-center justify-center gap-2">
-                        {notification.status === 'pending' && (
-                          <>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => openCompleteDialogHandler(notification)}
-                              className="text-green-600 hover:text-green-700 hover:bg-green-50"
-                            >
-                              <CheckCircle2 className="size-3 mr-1" />
-                              إكمال
-                            </Button>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => handleDismiss(notification)}
-                              className="text-red-600 hover:text-red-700 hover:bg-red-50"
-                            >
-                              <XCircle className="size-3 mr-1" />
-                              إلغاء
-                            </Button>
-                          </>
-                        )}
-                        {notification.status === 'completed' && notification.completed_at && (
-                          <span className="text-sm text-muted-foreground">
-                            مكتملة: {formatDate(notification.completed_at)}
-                          </span>
-                        )}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+      <div className="grid grid-cols-2 gap-3 sm:max-w-md">
+        <StatTile label="بانتظار النظافة" value={counts ? counts.pending : '—'} />
+        <StatTile label="تمت نظافتها اليوم" value={counts ? counts.completedToday : '—'} />
+      </div>
 
-          {filteredNotifications.length === 0 && (
-            <div className="text-center py-8 text-muted-foreground">
-              <Sparkles className="size-12 mx-auto mb-4 opacity-50" />
-              <p>لا توجد تنبيهات</p>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      <div className="flex gap-1 overflow-x-auto rounded-lg bg-muted p-1 w-fit max-w-full">
+        {FILTERS.map((f) => (
+          <button
+            key={f.key}
+            type="button"
+            onClick={() => {
+              setFilter(f.key)
+              setPage(1)
+            }}
+            className={cn(
+              'shrink-0 rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
+              filter === f.key ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+            )}
+          >
+            {f.label}
+            {f.key === 'pending' && counts && counts.pending > 0 && (
+              <span className="ms-1.5 rounded-full bg-destructive px-1.5 text-xs text-white tabular-nums">{counts.pending}</span>
+            )}
+          </button>
+        ))}
+      </div>
 
-      <Dialog open={openCompleteDialog} onOpenChange={setOpenCompleteDialog}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>إكمال التنبيه</DialogTitle>
-            <DialogDescription>
-              تعليم التنبيه كمكتمل وإضافة ملاحظات (اختياري)
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-4 py-4">
-            <div className="grid gap-2">
-              <Label>الملاحظات</Label>
-              <Textarea
-                placeholder="أضف ملاحظات حول التنظيف..."
-                value={completeNotes}
-                onChange={(e) => setCompleteNotes(e.target.value)}
-                rows={4}
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setOpenCompleteDialog(false)}>
-              إلغاء
-            </Button>
-            <Button onClick={handleComplete} disabled={loading}>
-              إكمال
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {loading ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="h-36 w-full rounded-xl" />
+          ))}
+        </div>
+      ) : notifications.length === 0 ? (
+        <Card>
+          <CardContent className="py-12 text-center text-muted-foreground">
+            <Sparkles className="size-10 mx-auto mb-3 opacity-40" />
+            <p>{filter === 'pending' ? 'لا توجد شقق بانتظار النظافة' : 'لا توجد تنبيهات'}</p>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+          {notifications.map((n) => {
+            const status = STATUS_BADGE[n.status]
+            return (
+              <div key={n.id} className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-muted-foreground text-xs">شقة</p>
+                    <p className="text-2xl font-bold text-foreground leading-none mt-1">{roomLabel(n)}</p>
+                    {n.room?.floor && <p className="text-muted-foreground text-xs mt-1">{n.room.floor.name}</p>}
+                  </div>
+                  <div className="flex flex-col items-end gap-1">
+                    <Badge variant={status.variant}>{status.label}</Badge>
+                    <Badge variant="outline">{TYPE_LABEL[n.type] ?? n.type}</Badge>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1 text-sm">
+                  <span className="flex items-center gap-1.5 text-muted-foreground">
+                    <User className="size-3.5" />
+                    {n.reservation?.customer?.name ?? 'بدون حجز'}
+                  </span>
+                  <span className="flex items-center gap-1.5 text-muted-foreground">
+                    <CalendarClock className="size-3.5" />
+                    {formatDate(n.notified_at || n.created_at)}
+                  </span>
+                  {n.status === 'completed' && n.completed_at && (
+                    <span className="flex items-center gap-1.5 text-muted-foreground">
+                      <CheckCircle2 className="size-3.5" />
+                      اكتملت {formatDate(n.completed_at)}
+                    </span>
+                  )}
+                  {n.notes && <p className="text-muted-foreground text-xs mt-1">{n.notes}</p>}
+                </div>
+
+                {n.status === 'pending' && (
+                  <div className="mt-auto flex gap-2 pt-1">
+                    <Button className="flex-1" size="sm" onClick={() => setCleaningRoom({ id: n.room_id, number: roomLabel(n) })}>
+                      <CheckCircle2 />
+                      تمت النظافة
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => setDismissing(n)} aria-label={`إلغاء تنبيه الشقة ${roomLabel(n)}`}>
+                      <X />
+                      إلغاء
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      {lastPage > 1 && (
+        <div className="flex items-center justify-center gap-2">
+          <Button variant="outline" size="sm" disabled={page <= 1 || loading} onClick={() => setPage((p) => p - 1)}>
+            <ChevronRight />
+            السابق
+          </Button>
+          <span className="text-sm text-muted-foreground tabular-nums">
+            {page} / {lastPage}
+          </span>
+          <Button variant="outline" size="sm" disabled={page >= lastPage || loading} onClick={() => setPage((p) => p + 1)}>
+            التالي
+            <ChevronLeft />
+          </Button>
+        </div>
+      )}
+
+      {/* Recording the cleaning (who cleaned, rating) also completes the room's pending alerts */}
+      <CleaningDoneDialog room={cleaningRoom} onOpenChange={(open) => !open && setCleaningRoom(null)} onDone={load} />
+
+      <AlertDialog open={!!dismissing} onOpenChange={(open) => !open && !dismissBusy && setDismissing(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>إلغاء تنبيه النظافة</AlertDialogTitle>
+            <AlertDialogDescription>
+              سيُلغى تنبيه الشقة {dismissing ? roomLabel(dismissing) : ''} دون تسجيل نظافة. هل تريد المتابعة؟
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={dismissBusy}>رجوع</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault()
+                dismiss()
+              }}
+              disabled={dismissBusy}
+              className="bg-destructive text-white hover:bg-destructive/90"
+            >
+              {dismissBusy && <Loader2 className="animate-spin" />}
+              إلغاء التنبيه
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }
-
-export default CleaningNotifications

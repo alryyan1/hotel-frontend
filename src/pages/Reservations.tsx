@@ -35,6 +35,7 @@ import dayjs from "dayjs";
 import { toast } from "sonner";
 import CreateReservationDialog, { guestsPayload, type ReservationForm } from "@/components/dialogs/CreateReservationDialog";
 import CreateCustomerDialog, { emptyCustomerForm, type CustomerFormValues } from "@/components/dialogs/CreateCustomerDialog";
+import CleaningDoneDialog from "@/components/cleaning/CleaningDoneDialog";
 
 const { Text, Title } = Typography;
 const { RangePicker } = DatePicker;
@@ -93,6 +94,7 @@ export default function Reservations() {
   const [roomTypes, setRoomTypes] = useState<any[]>([]);
   const [roomStatuses, setRoomStatuses] = useState<any[]>([]);
   const [clearingStatusRoomId, setClearingStatusRoomId] = useState<number | null>(null);
+  const [cleaningDoneRoom, setCleaningDoneRoom] = useState<{ id: number; number: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [openCreate, setOpenCreate] = useState(false);
   const [selectedRooms, setSelectedRooms] = useState<any[]>([]);
@@ -130,6 +132,15 @@ export default function Reservations() {
 
   // Changes a room's manual status (maintenance/cleaning/available) without
   // reopening the full room-edit form (Rooms page), so staff can do it inline here.
+  // The room is back to available once its cleaning is recorded
+  const handleCleaningDone = () => {
+    if (!cleaningDoneRoom) return;
+    const empty = roomStatuses.find((s: any) => s.code === "empty");
+    setAllRooms((prev) =>
+      prev.map((r) => (r.id === cleaningDoneRoom.id && empty ? { ...r, status: empty } : r))
+    );
+  };
+
   const updateRoomStatus = async (room: any, code: string, successMessage: string) => {
     const targetStatus = roomStatuses.find((s: any) => s.code === code);
     if (!targetStatus) {
@@ -555,6 +566,17 @@ export default function Reservations() {
                                 <Tag color={room.status?.color} variant="solid" style={{ margin: 0 }}>
                                   {isMaintenance(room) ? "تحت الصيانة" : "تحت النظافة"}
                                 </Tag>
+                                {isCleaning(room) && (
+                                  <Button
+                                    size="small"
+                                    color="green"
+                                    variant="outlined"
+                                    icon={<CheckCircleOutlined />}
+                                    onClick={() => setCleaningDoneRoom({ id: room.id, number: room.number })}
+                                  >
+                                    تمت النظافة
+                                  </Button>
+                                )}
                                 <Button
                                   size="small"
                                   type="text"
@@ -788,6 +810,12 @@ export default function Reservations() {
         onCreateReservation={createReservation}
         onOpenCustomerDialog={() => setOpenCustomer(true)}
         loading={loading}
+      />
+
+      <CleaningDoneDialog
+        room={cleaningDoneRoom}
+        onOpenChange={(open) => !open && setCleaningDoneRoom(null)}
+        onDone={handleCleaningDone}
       />
 
       <CreateCustomerDialog

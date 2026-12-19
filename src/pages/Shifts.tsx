@@ -21,6 +21,7 @@ import { useShift } from "../contexts/ShiftContext";
 import {
   formatDateTime,
   formatMoney,
+  methodLabels,
   netOf,
   openShiftPdf,
   usdOf,
@@ -535,6 +536,38 @@ function ShiftDetailsDialog({
             </div>
 
             <ShiftMethodTable summary={details.summary} />
+
+            {!!details.costs?.length && (
+              <section className="space-y-2">
+                <h3 className="text-sm font-semibold">المصروفات ({details.costs.length})</h3>
+                <div className="overflow-x-auto rounded-lg border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="bg-muted/50">
+                        <TableHead className="text-right">التاريخ</TableHead>
+                        <TableHead className="text-right">الوصف</TableHead>
+                        <TableHead className="text-right">الفئة</TableHead>
+                        <TableHead className="text-right">الطريقة</TableHead>
+                        {isAdmin && <TableHead className="text-right">المستخدم</TableHead>}
+                        <TableHead className="text-right">المبلغ (ج.س)</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {details.costs.map((c) => (
+                        <TableRow key={c.id}>
+                          <TableCell className="tabular-nums">{new Date(c.date).toLocaleDateString("en-GB")}</TableCell>
+                          <TableCell>{c.description}</TableCell>
+                          <TableCell>{c.cost_category?.name ?? "-"}</TableCell>
+                          <TableCell>{methodLabels[c.payment_method ?? "unknown"] ?? c.payment_method}</TableCell>
+                          {isAdmin && <TableCell>{c.user?.name ?? "-"}</TableCell>}
+                          <TableCell className="font-semibold tabular-nums text-destructive">{formatMoney(c.amount)}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </section>
+            )}
 
             {isAdmin && details.users && (
               <section className="space-y-2">

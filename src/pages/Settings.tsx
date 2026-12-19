@@ -12,6 +12,7 @@ import {
   BellOutlined,
   LoginOutlined,
   CustomerServiceOutlined,
+  SendOutlined,
 } from '@ant-design/icons'
 import { toast } from 'sonner'
 import WhatsAppNumberList from '@/components/settings/WhatsAppNumberList'
@@ -50,6 +51,20 @@ export default function Settings() {
   const [whatsappEnabled, setWhatsappEnabled] = useState(true)
   const [allowCheckinOtherDay, setAllowCheckinOtherDay] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [sendingAvailableRooms, setSendingAvailableRooms] = useState(false)
+
+  // Same message the cleaning supervisor gets at 08:00, sent on demand
+  const handleSendAvailableRooms = async () => {
+    setSendingAvailableRooms(true)
+    try {
+      const { data } = await apiClient.post('/cleaning-records/send-available-rooms')
+      toast.success(data?.message ?? 'تم الإرسال')
+    } catch {
+      // apiClient's interceptor already toasts the error
+    } finally {
+      setSendingAvailableRooms(false)
+    }
+  }
 
   useEffect(() => {
     (async () => {
@@ -393,6 +408,22 @@ export default function Settings() {
             title="تنبيه النظافة عند تسجيل المغادرة"
             description="رسالة نظافة بالغرفة لكل غرفة عند تسجيل المغادرة"
           />
+          <div>
+            <WhatsAppNumberList
+              event="cleaning_supervisor"
+              title="مشرف النظافة — الغرف المتاحة"
+              description="يستلم قائمة الغرف الخالية والجاهزة تلقائياً الساعة 08:00 صباحاً"
+            />
+            <Button
+              size="small"
+              icon={<SendOutlined />}
+              loading={sendingAvailableRooms}
+              onClick={handleSendAvailableRooms}
+              style={{ marginTop: 8 }}
+            >
+              إرسال الغرف المتاحة الآن
+            </Button>
+          </div>
           <WhatsAppNumberList
             event="arrivals_report"
             title="تقرير الوصول اليومي"
